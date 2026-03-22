@@ -1,0 +1,321 @@
+#include "engine/device.hpp"
+#include "engine/common.hpp"
+#include "engine/window.hpp"
+#include "engine/swapchain.hpp"
+
+#include <cstring>
+#include <iostream>
+#include <algorithm>
+
+#include <vulkan/vulkan.hpp>
+
+namespace ove
+{
+//
+
+std::vector<const char*> requiredExtensions = {vk::KHRSwapchainExtensionName};
+std::vector<const char*> optionalExtensions = {};
+
+// Returns true if required extensions are supported, modifies optionalExtensions to the supported extensions
+static bool deviceSupportsExtensions(
+	vk::PhysicalDevice device,
+	const std::vector<const char*> &requiredExtensions,
+	const std::vector<const char*> &optionalExtensions,
+	std::vector<const char*> &supportedOptionalExtensions
+) {
+	{// Check for dynamic rendering
+	vk::PhysicalDeviceDynamicRenderingFeatures dynamicRenderingFeatures {};
+	vk::PhysicalDeviceFeatures2 deviceFeatures2 {
+		{},
+		&dynamicRenderingFeatures
+	};
+	device.getFeatures2(&deviceFeatures2);
+
+	if (dynamicRenderingFeatures.dynamicRendering != vk::True) {
+		return false;
+	}
+	}
+
+	{// Check available extensions
+	std::vector<vk::ExtensionProperties> availableExtensions = device.enumerateDeviceExtensionProperties();
+
+	{// Check for required extensions
+	for (auto &i : requiredExtensions) {
+		bool found = false;
+		for (auto &j : availableExtensions) {
+			if (strcmp(i, j.extensionName) == 0) {
+				found = true;
+				break;
+			}
+		}
+
+		if (!found) return false;
+	}
+	}
+
+	{// Check for optional extensions
+	for (auto &i : optionalExtensions) {
+		bool found = false;
+		for (auto &j : availableExtensions) {
+			if (strcmp(i, j.extensionName) == 0) {
+				found = true;
+				break;
+			}
+		}
+
+		if (found) {
+			supportedOptionalExtensions.push_back(i);
+		}
+	}
+	}
+	}
+
+	return true;
+}
+
+static bool chooseQueueFamilies(
+	vk::PhysicalDevice device,
+	vk::SurfaceKHR surface,
+	uint32_t *pGraphicsFamily,
+	uint32_t *pPresentFamily,
+	uint32_t *pTransferFamily
+) {
+	std::vector<vk::QueueFamilyProperties> queueFamilies = device.getQueueFamilyProperties();
+
+	// Find transfer only queue
+	uint32_t transferQueueFamily = UINT32_MAX;
+	for (uint32_t i = 0; i < queueFamilies.size(); i++) {
+		bool isTransfer = static_cast<bool>(queueFamilies[i].queueFlags & vk::QueueFlagBits::eTransfer);
+		bool isGraphics = static_cast<bool>(queueFamilies[i].queueFlags & vk::QueueFlagBits::eGraphics);
+		bool isCompute  = static_cast<bool>(queueFamilies[i].queueFlags & vk::QueueFlagBits::eCompute);
+
+		if (isTransfer && !isGraphics && !isCompute) {
+			transferQueueFamily = i;
+			break;
+		}
+	}
+
+	// Find graphics and present queues
+	uint32_t graphicsQueueFamily = UINT32_MAX;
+	uint32_t presentQueueFamily = UINT32_MAX;
+	for (uint32_t i = 0; i < queueFamilies.size(); i++) {
+		bool isGraphics = static_cast<bool>(queueFamilies[i].queueFlags & vk::QueueFlagBits::eGraphics);
+		bool presentSupported = device.getSurfaceSupportKHR(i, surface);
+
+		if (isGraphics && graphicsQueueFamily == UINT32_MAX) {
+			graphicsQueueFamily = i;
+
+			if (presentSupported) {
+				presentQueueFamily = i;
+			}
+		}
+
+		if (presentSupported && presentQueueFamily == UINT32_MAX) {
+			presentQueueFamily = i;
+		}
+	}
+
+	// Graphics or present queue not found
+	if (graphicsQueueFamily == UINT32_MAX || presentQueueFamily == UINT32_MAX) {
+		return false;
+	}
+
+	// No transfer only queue found, use graphics queue
+	if (transferQueueFamily == UINT32_MAX) transferQueueFamily = graphicsQueueFamily;
+
+	*pGraphicsFamily = graphicsQueueFamily;
+	*pPresentFamily = presentQueueFamily;
+	*pTransferFamily = transferQueueFamily;
+	return true;
+}
+
+struct DeviceComparison {
+	vk::PhysicalDevice device;
+	std::vector<const char*> supportedOptionalExtensions;
+	SwapchainDetails swapchainDetails;
+	uint32_t graphicsFamily, presentFamily, transferFamily;
+};
+
+DeviceComparison choosePhysicalDevice(const std::vector<DeviceComparison> &validDevices) {		// Todo: better decision
+	if (validDevices.empty()) {
+		throw std::runtime_error("No valid devices");
+	}
+
+	for (auto &i : validDevices) {
+		vk::PhysicalDeviceProperties properties = i.device.getProperties();
+
+		if (properties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu) {
+			return i;
+		}
+	}
+
+	return validDevices[0];
+}
+
+constexpr float queuePriorities[3] = {1.0f, 1.0f, 1.0f};
+static std::vector<vk::DeviceQueueCreateInfo> populateQueueCreateInfo(
+	vk::PhysicalDevice device,
+	uint32_t graphicsFamily,
+	uint32_t presentFamily,
+	uint32_t transferFamily,
+	uint32_t *pGraphicsQueueIndex,
+	uint32_t *pPresentQueueIndex,
+	uint32_t *pTransferQueueIndex
+) {
+	std::vector<vk::QueueFamilyProperties> queueFamilies = device.getQueueFamilyProperties();
+
+	// All same family
+	if (graphicsFamily == presentFamily && presentFamily == transferFamily) {
+		uint32_t queueCount = std::clamp(3u, 1u, queueFamilies[graphicsFamily].queueCount);
+
+		if (queueCount == 1) {
+			*pGraphicsQueueIndex = 0;
+			*pPresentQueueIndex  = 0;
+			*pTransferQueueIndex = 0;
+		}
+		else if (queueCount == 2) {
+			*pGraphicsQueueIndex = 0;
+			*pPresentQueueIndex  = 1;
+			*pTransferQueueIndex = 0;
+		}
+		else {
+			*pGraphicsQueueIndex = 0;
+			*pPresentQueueIndex  = 1;
+			*pTransferQueueIndex = 2;
+		}
+
+		std::vector<vk::DeviceQueueCreateInfo> createInfos{{{}, graphicsFamily, queueCount, queuePriorities}};
+		return createInfos;
+	}
+
+	// Preferred condition
+	else if (graphicsFamily == presentFamily && graphicsFamily != transferFamily) {
+		uint32_t queueCount = std::clamp(2u, 1u, queueFamilies[graphicsFamily].queueCount);
+
+		*pTransferQueueIndex = 0;
+		if (queueCount == 1) {
+			*pGraphicsQueueIndex = 0;
+			*pPresentQueueIndex  = 0;
+		}
+		else {
+			*pGraphicsQueueIndex = 0;
+			*pPresentQueueIndex  = 1;
+		}
+
+		std::vector<vk::DeviceQueueCreateInfo> createInfos{{{}, graphicsFamily, queueCount, queuePriorities}};
+		createInfos.emplace_back(static_cast<vk::DeviceQueueCreateFlags>(0), transferFamily, 1, queuePriorities);
+
+		return createInfos;
+	}
+
+	else {
+		throw std::runtime_error("Not supported yet, TODO");		// TODO
+	}
+}
+
+Device::Device(
+	vk::Instance instance,
+	const Window &window,
+	uint32_t numSwapchainImages,
+	vk::PresentModeKHR preferredPresentMode,
+	bool validationLayers
+) {
+	DeviceComparison selectedDevice;
+	{// Choose physical device
+	std::vector<DeviceComparison> validDevices;
+	std::vector<vk::PhysicalDevice> physicalDevices = instance.enumeratePhysicalDevices();
+	
+	for (auto &device : physicalDevices) {
+		// Extensions
+		std::vector<const char*> supportedOptionalExtensions;
+		if (!deviceSupportsExtensions(device, requiredExtensions, optionalExtensions, supportedOptionalExtensions)) {
+			std::cout << "Skipping device, extensions not supported\n";
+			continue;
+		}
+
+		// Swapchain details
+		SwapchainDetails swapchainDetails;
+		if (!_chooseSwapchainDetails(device, window, numSwapchainImages, preferredPresentMode, &swapchainDetails)) {
+			std::cout << "Skipping device, swapchain not supported\n";
+			continue;
+		}
+
+		// Queue family details
+		uint32_t graphicsFamily, presentFamily, transferFamily;
+		if (!chooseQueueFamilies(device, window.getSurface(), &graphicsFamily, &presentFamily, &transferFamily)) {
+			std::cout << "Skipping device, required queues not found\n";
+			continue;
+		}
+
+		validDevices.push_back({
+			.device = device,
+			.supportedOptionalExtensions = supportedOptionalExtensions,
+			.swapchainDetails = swapchainDetails,
+			.graphicsFamily = graphicsFamily,
+			.presentFamily = presentFamily,
+			.transferFamily = transferFamily
+		});
+	}
+
+	selectedDevice = choosePhysicalDevice(validDevices);
+	physicalDevice = selectedDevice.device;
+	graphicsQueueFamily = selectedDevice.graphicsFamily;
+	presentQueueFamily  = selectedDevice.presentFamily;
+	transferQueueFamily = selectedDevice.transferFamily;
+	}
+
+	uint32_t graphicsQueueIndex, presentQueueIndex, transferQueueIndex;
+	{// Create logical device
+	uint32_t enabledLayerCount;
+	const char * const *enabledLayerNames;
+	if (validationLayers) {
+		enabledLayerCount = validationLayerNames.size();
+		enabledLayerNames = validationLayerNames.data();
+	}
+	else {
+		enabledLayerCount = 0;
+		enabledLayerNames = nullptr;
+	}
+
+	std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos = populateQueueCreateInfo(
+		physicalDevice,
+		graphicsQueueFamily, presentQueueFamily, transferQueueFamily,
+		&graphicsQueueIndex, &presentQueueIndex, &transferQueueIndex
+	);
+
+	vk::PhysicalDeviceFeatures deviceFeatures{};
+	vk::PhysicalDeviceDynamicRenderingFeatures dynamicRendering {vk::True};
+	vk::DeviceCreateInfo createInfo {
+		{},
+		static_cast<uint32_t>(queueCreateInfos.size()), queueCreateInfos.data(),
+		enabledLayerCount, enabledLayerNames,
+		static_cast<uint32_t>(requiredExtensions.size()), requiredExtensions.data(),	// TODO
+		&deviceFeatures,
+		&dynamicRendering
+	};
+
+	if (physicalDevice.createDevice(&createInfo, vulkanAllocator, &logicalDevice) != vk::Result::eSuccess) {
+		throw std::runtime_error("Logical device creation failed");
+	}
+	}
+
+	{// Get device queues
+	graphicsQueue = logicalDevice.getQueue(graphicsQueueFamily, graphicsQueueIndex);
+	presentQueue  = logicalDevice.getQueue(presentQueueFamily,  presentQueueIndex);
+	transferQueue = logicalDevice.getQueue(transferQueueFamily, transferQueueIndex);
+	}
+}
+
+Device::~Device() {
+	logicalDevice.destroy(vulkanAllocator);
+}
+
+vk::Device Device::getLogicalDevice(void) const {
+	return logicalDevice;
+}
+
+vk::PhysicalDevice Device::getPhysicalDevice(void) const {
+	return physicalDevice;
+}
+
+}
