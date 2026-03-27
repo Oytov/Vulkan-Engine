@@ -3,10 +3,113 @@
 
 #include <thread>
 
+#include <iostream>
+
 namespace ove
 {
 
-// Swapchain support
+/**
+ * @brief Constructs an ove::InFlightResources.
+ *
+ * @param[in]	device					Vulkan logical device handle
+ * @param[in]	numFramesInFlight		Number of frames in flight
+ * @param[in]	graphicsQueueFamily		Family index of the graphics queue
+ */
+InFlightResources::InFlightResources(
+	vk::Device device,
+	uint32_t numFramesInFlight,
+	uint32_t graphicsQueueFamily
+) : device(device), maxFramesInFlight(numFramesInFlight) {
+	{// Create command pool
+	vk::CommandPoolCreateInfo createInfo{
+		vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
+		graphicsQueueFamily
+	};
+	commandPool = device.createCommandPool(createInfo, vulkanAllocator);
+	}
+
+	{// Create per frame resources
+	frameResources.resize(maxFramesInFlight);
+
+	vk::SemaphoreCreateInfo semaphoreCreateInfo{};
+	vk::FenceCreateInfo fenceCreateInfo{vk::FenceCreateFlagBits::eSignaled};
+	vk::CommandBufferAllocateInfo allocateInfo{commandPool, vk::CommandBufferLevel::ePrimary, 1};
+
+	for (auto &frame : frameResources) {
+		frame.acquire	= device.createSemaphore(semaphoreCreateInfo, vulkanAllocator);
+		frame.inFlight	= device.createFence(fenceCreateInfo, vulkanAllocator);
+		
+		if (device.allocateCommandBuffers(&allocateInfo, &frame.commandBuffer) != vk::Result::eSuccess) {
+			throw std::runtime_error("Command buffer allocation failed");
+		}
+	}
+	}
+}
+
+/**
+ * @brief Destructs an ove::InFlightResources.
+ */
+InFlightResources::~InFlightResources() {
+	device.waitIdle();
+
+	device.destroyCommandPool(commandPool, vulkanAllocator);
+	for (auto &frame : frameResources) {
+		device.destroySemaphore(frame.acquire, vulkanAllocator);
+		device.destroyFence(frame.inFlight, vulkanAllocator);
+	}
+}
+
+/**
+ * @brief Changes the maximum number of frames in flight and manages resources.
+ *
+ * @param[in] numFramesInFlight New number of maximum frames in flight.
+ */
+void InFlightResources::changeNumFramesInFlight(uint32_t numFramesInFlight) {
+	device.waitIdle();
+
+	maxFramesInFlight = numFramesInFlight;
+	currentFrameIndex = 0;
+
+	// Need less resources
+	while (frameResources.size() > maxFramesInFlight) {
+		auto &frame = frameResources.back();
+
+		device.destroySemaphore(frame.acquire);
+		device.destroyFence(frame.inFlight);
+		device.freeCommandBuffers(commandPool, 1, &frame.commandBuffer);
+
+		frameResources.pop_back();
+	}
+
+	// Need more resources
+	while (frameResources.size() < maxFramesInFlight) {
+		vk::SemaphoreCreateInfo semaphoreCreateInfo{};
+		vk::FenceCreateInfo fenceCreateInfo{vk::FenceCreateFlagBits::eSignaled};
+		vk::CommandBufferAllocateInfo allocateInfo{commandPool, vk::CommandBufferLevel::ePrimary, 1};
+
+		vk::Semaphore tempSemaphore = device.createSemaphore(semaphoreCreateInfo, vulkanAllocator);
+		vk::Fence tempFence = device.createFence(fenceCreateInfo, vulkanAllocator);
+		vk::CommandBuffer tempCommandBuffer;
+		if (device.allocateCommandBuffers(&allocateInfo, &tempCommandBuffer) != vk::Result::eSuccess) {
+			throw std::runtime_error("Command buffer allocation failed");
+		}
+
+		frameResources.push_back({tempSemaphore, tempFence, tempCommandBuffer});
+	}
+}
+
+
+/**
+ * @brief Returns whether a swapchain is supported on the physical device.
+ *
+ * @param[in]	device					Vulkan physical device handle
+ * @param[in]	window					const ove::Window handle
+ * @param[in]	numSwapchainImages		Number of swapchain images
+ * @param[in]	preferredPresentMode	Presentation mode
+ * @param[out]	pSwapchainDetails		Pointer to a struct SwapchainDetails
+ *
+ * @return true if swapchain is supported and vice versa.
+ */
 bool _chooseSwapchainDetails(
 	vk::PhysicalDevice device,
 	const Window &window,
@@ -89,6 +192,13 @@ bool _chooseSwapchainDetails(
 	return true;
 }
 
+/**
+ * @brief Creates the resources for the swapchain instance.
+ *
+ * @param[in]	numSwapchainImages		Number of swapchain images
+ * @param[in]	preferredPresentMode	Presentation mode
+ * @param[in]	oldSwapchain			vk::SwapchainKHR handle
+ */
 void Swapchain::_createSwapchain(
 	uint32_t numSwapchainImages,
 	vk::PresentModeKHR preferredPresentMode,
@@ -173,121 +283,52 @@ void Swapchain::_createSwapchain(
 	}
 }
 
-void Swapchain::_createInFlightResources(uint32_t numFramesInFlight) {
-	{// Acquire semaphores
-	// More semaphores are required
-	while (numFramesInFlight > acquireSemaphores.size()) {
-		acquireSemaphores.push_back(device.getLogicalDevice().createSemaphore(vk::SemaphoreCreateInfo{}, vulkanAllocator));
-	}
-
-	// Less semaphores are required
-	while (numFramesInFlight < acquireSemaphores.size()) {
-		device.getLogicalDevice().destroySemaphore(acquireSemaphores.back(), vulkanAllocator);
-		acquireSemaphores.pop_back();
-	}
-	}
-
-	{// In flight fences
-	// More fences are required
-	while (numFramesInFlight > inFlightFences.size()) {
-		inFlightFences.push_back(device.getLogicalDevice().createFence(vk::FenceCreateInfo{vk::FenceCreateFlagBits::eSignaled}, vulkanAllocator));
-	}
-
-	// TODO: check that all fences are signaled
-	for (auto &fence : inFlightFences) {
-		if (device.getLogicalDevice().getFenceStatus(fence) != vk::Result::eSuccess) {
-			std::runtime_error("Unsignaled fence");
-		}
-	}
-
-	// Less fences are required
-	while (numFramesInFlight < inFlightFences.size()) {
-		device.getLogicalDevice().destroyFence(inFlightFences.back(), vulkanAllocator);
-		inFlightFences.pop_back();
-	}
-	}
-
-	{// Command buffers
-	if (commandBuffers.empty()) {
-		vk::CommandPoolCreateInfo createInfo{
-			vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
-			device.graphicsQueueFamily
-		};
-		cmdPool = device.getLogicalDevice().createCommandPool(createInfo, vulkanAllocator);
-	}
-	else {
-		device.getLogicalDevice().freeCommandBuffers(cmdPool, commandBuffers);
-		commandBuffers.clear();
-	}
-
-	vk::CommandBufferAllocateInfo allocateInfo {
-		cmdPool,
-		vk::CommandBufferLevel::ePrimary,
-		numFramesInFlight
-	};
-	commandBuffers.resize(numFramesInFlight);
-	if (device.getLogicalDevice().allocateCommandBuffers(&allocateInfo, commandBuffers.data()) != vk::Result::eSuccess) {
-		throw std::runtime_error("Command buffer allocation failed");
-	}
-	}
-}
-
+/**
+ * @brief Constructs an ove::Swapchain.
+ *
+ * @param[in]	device					const ove::Device reference
+ * @param[in]	window					const ove::Window reference
+ * @param[in]	numSwapchainImages		Number of swapchain images
+ * @param[in]	numFramesInFlight		Number of frames in flight
+ * @param[in]	preferredPresentMode	Presentation mode
+ */
 Swapchain::Swapchain(
 	const Device &device,
 	const Window &window,
 	uint32_t numSwapchainImages,
 	uint32_t numFramesInFlight,
 	vk::PresentModeKHR preferredPresentMode
-) : device(device), window(window), maxFramesInFlight(numFramesInFlight), frameInFlightIndex(0) {
+) :
+	device(device),
+	window(window),
+	inFlightResources(device.getLogicalDevice(), numFramesInFlight, device.graphicsQueueFamily)
+{
 	_createSwapchain(numSwapchainImages, preferredPresentMode, VK_NULL_HANDLE);
-	_createInFlightResources(numFramesInFlight);
 }
 
+/**
+ * @brief Destructs an ove::Swapchain.
+ */
 Swapchain::~Swapchain() {
+	device.getLogicalDevice().waitIdle();
+
 	for (auto &i : submitSemaphores) {
 		device.getLogicalDevice().destroySemaphore(i, vulkanAllocator);
-	}
-
-	for (auto &i : acquireSemaphores) {
-		device.getLogicalDevice().destroySemaphore(i, vulkanAllocator);
-	}
-
-	for (auto &i : inFlightFences) {
-		device.getLogicalDevice().destroyFence(i, vulkanAllocator);
 	}
 
 	for (auto &i : views) {
 		device.getLogicalDevice().destroyImageView(i, vulkanAllocator);
 	}
 
-	device.getLogicalDevice().destroyCommandPool(cmdPool, vulkanAllocator);
-
 	device.getLogicalDevice().destroySwapchainKHR(swapchain, vulkanAllocator);
 }
 
-
-uint32_t Swapchain::getFrameInFlightIndex(void) const {
-	return frameInFlightIndex;
-}
-
-// Private getters
-vk::Semaphore Swapchain::getCurrentAcquireSemaphore(void) const{
-	return acquireSemaphores[frameInFlightIndex];
-}
-
-vk::Semaphore Swapchain::getCurrentSubmitSemaphore(void) const {
-	return submitSemaphores[swapchainImageIndex];
-}
-
-vk::Fence Swapchain::getCurrentInFlightFence(void) const{
-	return inFlightFences[frameInFlightIndex];
-}
-
-vk::CommandBuffer Swapchain::getCurrentCommandBuffer(void) const {
-	return commandBuffers[frameInFlightIndex];
-}
-
-// Recreate swapchain
+/**
+ * @brief Recreates the resources for the swapchain instance.
+ *
+ * @param[in]	numSwapchainImages		Number of swapchain images
+ * @param[in]	preferredPresentMode	Presentation mode
+ */
 void Swapchain::recreate(
 	uint32_t numSwapchainImages,
 	vk::PresentModeKHR preferredPresentMode
@@ -313,33 +354,35 @@ void Swapchain::recreate(
 	device.getLogicalDevice().destroySwapchainKHR(oldSwapchain, vulkanAllocator);
 }
 
-void Swapchain::changeMaxFramesInFlight(uint32_t newMaxFramesInFlight) {
-	device.getLogicalDevice().waitIdle();
-
-	maxFramesInFlight = newMaxFramesInFlight;
-	_createInFlightResources(newMaxFramesInFlight);
-}
-
-bool Swapchain::beginRendering(void) {
-	vk::CommandBuffer commandBuffer = getCurrentCommandBuffer();
+/**
+ * @brief Prepares to render a frame.
+ */
+void Swapchain::beginRendering(void) {
+	vk::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
 
 	{// Acquire frame resources and swapchain image
-	if (device.getLogicalDevice().waitForFences(getCurrentInFlightFence(), vk::True, UINT64_MAX) != vk::Result::eSuccess) {
+	if (device.getLogicalDevice().waitForFences(inFlightResources.getInFlightFence(), vk::True, UINT64_MAX) != vk::Result::eSuccess) {
 		throw std::runtime_error("Acquiring frame fence failed");
 	}
 
-	if (device.getLogicalDevice().acquireNextImageKHR(
+	vk::Result res;
+	while ( (res = device.getLogicalDevice().acquireNextImageKHR(
 		swapchain,
 		UINT64_MAX,
-		getCurrentAcquireSemaphore(),
+		inFlightResources.getAcquireSemaphore(),
 		VK_NULL_HANDLE,
 		&swapchainImageIndex
-	) != vk::Result::eSuccess) {
-		recreate(details.swapchainImagesCount, details.presentMode);
-		return false;
+	)) != vk::Result::eSuccess ) {
+		if (res == vk::Result::eSuboptimalKHR || res == vk::Result::eErrorOutOfDateKHR) {
+			recreate(details.swapchainImagesCount, details.presentMode);
+			std::cout << "Recreated swapchain in beginRendering()\n";
+		}
+		else {
+			throw std::runtime_error("acquireNextImageKHR() failed");
+		}
 	}
 
-	device.getLogicalDevice().resetFences(getCurrentInFlightFence());
+	device.getLogicalDevice().resetFences(inFlightResources.getInFlightFence());
 
 	commandBuffer.reset();
 	commandBuffer.begin(vk::CommandBufferBeginInfo{});
@@ -393,12 +436,15 @@ bool Swapchain::beginRendering(void) {
 
 	commandBuffer.beginRendering(&renderingInfo);
 	}
-
-	return true;
 }
 
+/**
+ * @brief Finishes rendering a frame, and presents it.
+ *
+ * @return true if the frame was presented and vice versa.
+ */
 bool Swapchain::endRendering(void) {
-	vk::CommandBuffer commandBuffer = getCurrentCommandBuffer();
+	vk::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
 
 	// End dynamic rendering
 	commandBuffer.endRendering();
@@ -431,23 +477,23 @@ bool Swapchain::endRendering(void) {
 	{// Submit command buffer to the graphics queue
 	commandBuffer.end();
 
-	vk::Semaphore waitSemaphores[] = {getCurrentAcquireSemaphore()};
+	vk::Semaphore waitSemaphores[] = {inFlightResources.getAcquireSemaphore()};
 	vk::PipelineStageFlags waitStages[] = {vk::PipelineStageFlagBits::eColorAttachmentOutput};
-	vk::Semaphore signalSemaphores[] = {getCurrentSubmitSemaphore()};
+	vk::Semaphore signalSemaphores[] = {submitSemaphores[swapchainImageIndex]};
 
 	vk::SubmitInfo submitInfo {
 		1, waitSemaphores, waitStages,
 		1, &commandBuffer,
 		1, signalSemaphores
 	};
-	device.graphicsQueue.submit(submitInfo, getCurrentInFlightFence());
+	device.graphicsQueue.submit(submitInfo, inFlightResources.getInFlightFence());
 	}
 
 	// Increment frame index
-	frameInFlightIndex = (frameInFlightIndex + 1) % maxFramesInFlight;
+	inFlightResources.incrementFrameIndex();
 
 	{// Present the swapchain image
-	vk::Semaphore waitSemaphores[] = {getCurrentSubmitSemaphore()};
+	vk::Semaphore waitSemaphores[] = {submitSemaphores[swapchainImageIndex]};
 
 	vk::PresentInfoKHR presentInfo {
 		1, waitSemaphores,
@@ -458,8 +504,13 @@ bool Swapchain::endRendering(void) {
 	if (res == vk::Result::eSuccess || res == vk::Result::eSuboptimalKHR) {
 		return true;
 	}
-
-	recreate(details.swapchainImagesCount, details.presentMode);
+	else if (res == vk::Result::eErrorOutOfDateKHR) {
+		recreate(details.swapchainImagesCount, details.presentMode);
+		std::cout << "Recreated swapchain in endRendering()\n";
+	}
+	else {
+		throw std::runtime_error("presentKHR() failed.");
+	}
 	}
 
 	return false;

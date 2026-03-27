@@ -18,7 +18,9 @@ static void GLFWErrorCallback(int error_code, const char *description) {
 	std::cerr << "GLFW error, code: " << error_code << ", description: " << description << std::endl;
 }
 
-// GLFW Initialization
+/**
+ * @brief Initializes GLFW.
+ */
 GLFWContext::GLFWContext(void) {
 	glfwSetErrorCallback(GLFWErrorCallback);
 	// glfwInitHint(GLFW_JOYSTICK_HAT_BUTTONS, GLFW_TRUE);
@@ -28,13 +30,24 @@ GLFWContext::GLFWContext(void) {
 	}
 }
 
-// GLFW Termination
+/**
+ * @brief Deinitializes GLFW.
+ */
 GLFWContext::~GLFWContext() {
 	glfwTerminate();
 }
 
 
-// Only to be called from the main thread
+/**
+ * @brief Constructs an ove::Window.
+ *
+ * @param[in]	instance	vk::Instance handle
+ * @param[in]	width		Window width
+ * @param[in]	height		Window height
+ * @param[in]	title		Window title
+ *
+ * @note Only to be called from the main thread.
+ */
 Window::Window(vk::Instance instance, int width, int height, const char *title) : vulkanInstance(instance) {
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
@@ -54,25 +67,48 @@ Window::Window(vk::Instance instance, int width, int height, const char *title) 
 	surface = vk::SurfaceKHR(temp);
 }
 
+/**
+ * @brief Destructs an ove::Window.
+ */
 Window::~Window() {
 	glfwDestroyWindow(window);
 	vulkanInstance.destroySurfaceKHR(surface, vulkanAllocator);
 }
 
+/**
+ * @brief Returns the associated GLFWwindow handle.
+ *
+ * @return GLFWwindow* handle.
+ */
 GLFWwindow *Window::getWindow(void) const {
 	return window;
 }
 
+/**
+ * @brief Returns the associated vulkan surface handle.
+ *
+ * @return vk::SurfaceKHR handle.
+ */
 vk::SurfaceKHR Window::getSurface(void) const {
 	return surface;
 }
 
+/**
+ * @brief Returns the size of the window.
+ *
+ * @return vk::Extent2D dimensions.
+ */
 vk::Extent2D Window::getFramebufferExtent(void) const {
 	int width, height;
 	glfwGetFramebufferSize(window, &width, &height);
 	return vk::Extent2D(width, height);
 }
 
+/**
+ * @brief Returns whether the window should close.
+ *
+ * @return boolean.
+ */
 bool Window::shouldClose(void) const {
 	return glfwWindowShouldClose(window);
 }

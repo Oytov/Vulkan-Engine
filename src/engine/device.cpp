@@ -11,12 +11,21 @@
 
 namespace ove
 {
-//
 
+// Todo: take this as user input
 std::vector<const char*> requiredExtensions = {vk::KHRSwapchainExtensionName};
 std::vector<const char*> optionalExtensions = {};
 
-// Returns true if required extensions are supported, modifies optionalExtensions to the supported extensions
+/**
+ * @brief Checks physical device for extension support.
+ *
+ * @param[in]	device						Vulkan physical device handle.
+ * @param[in]	requiredExtensions			Vector of required extensions.
+ * @param[in]	optionalExtensions			Vector of optional extensions.
+ * @param[out]	supportedOptionalExtensions	Vector of supported optional extensions.
+ *
+ * @return Whether all required extensions are supported.
+ */
 static bool deviceSupportsExtensions(
 	vk::PhysicalDevice device,
 	const std::vector<const char*> &requiredExtensions,
@@ -73,6 +82,17 @@ static bool deviceSupportsExtensions(
 	return true;
 }
 
+/**
+ * @brief Chooses queue families for the required queues.
+ *
+ * @param[in]	device			Vulkan physical device handle.
+ * @param[in]	surface			Vulkan surface handle.
+ * @param[out]	pGraphicsFamily	Queue family for graphics queue.
+ * @param[out]	pPresentFamily	Queue family for present queue.
+ * @param[out]	pTransferFamily	Queue family for transfer queue.
+ *
+ * @return Whether required queue families are found.
+ */
 static bool chooseQueueFamilies(
 	vk::PhysicalDevice device,
 	vk::SurfaceKHR surface,
@@ -129,13 +149,25 @@ static bool chooseQueueFamilies(
 	return true;
 }
 
+/**
+ * @brief Stores information about a device.
+ *
+ * Used to choose the most suitable device.
+ */
 struct DeviceComparison {
-	vk::PhysicalDevice device;
-	std::vector<const char*> supportedOptionalExtensions;
-	SwapchainDetails swapchainDetails;
-	uint32_t graphicsFamily, presentFamily, transferFamily;
+	vk::PhysicalDevice device;								///< Vulkan physical device handle
+	std::vector<const char*> supportedOptionalExtensions;	///< Vector of all the supported optional-extensions
+	SwapchainDetails swapchainDetails;						///< Supported swapchain details
+	uint32_t graphicsFamily, presentFamily, transferFamily;	///< Queue families
 };
 
+/**
+ * @brief Chooses a device from the valid devices list.
+ *
+ * @param[in]	validDevices	Vector of valid devices and information about them.
+ *
+ * @return Best device from the valid devices.
+ */
 DeviceComparison choosePhysicalDevice(const std::vector<DeviceComparison> &validDevices) {		// Todo: better decision
 	if (validDevices.empty()) {
 		throw std::runtime_error("No valid devices");
@@ -152,7 +184,26 @@ DeviceComparison choosePhysicalDevice(const std::vector<DeviceComparison> &valid
 	return validDevices[0];
 }
 
+/**
+ * @brief Priorities of each queue.
+ *
+ * Required for vk::DeviceQueueCreateInfo.
+ */
 constexpr float queuePriorities[3] = {1.0f, 1.0f, 1.0f};
+
+/**
+ * @brief Populates a vector of vk::DeviceQueueCreateInfo.
+ *
+ * @param[in]	device				Vulkan vk::PhysicalDevice handle.
+ * @param[in]	graphicsFamily		Chosen family of the graphics queue.
+ * @param[in]	presentFamily		Chosen family of the present queue.
+ * @param[in]	transferFamily		Chosen family of the transfer queue.
+ * @param[out]	pGraphicsQueueIndex	Index of the graphics queue within its family.
+ * @param[out]	pPresentQueueIndex	Index of the present queue within its family.
+ * @param[out]	pTransferQueueIndex	Index of the transfer queue within its family.
+ *
+ * @return Vector of vk::DeviceQueueCreateInfo.
+ */
 static std::vector<vk::DeviceQueueCreateInfo> populateQueueCreateInfo(
 	vk::PhysicalDevice device,
 	uint32_t graphicsFamily,
@@ -209,10 +260,19 @@ static std::vector<vk::DeviceQueueCreateInfo> populateQueueCreateInfo(
 	}
 
 	else {
-		throw std::runtime_error("Not supported yet, TODO");		// TODO
+		throw std::runtime_error("Unsupported queue family configuration, TODO");
 	}
 }
 
+/**
+ * @brief Constructs an ove::Device.
+ *
+ * @param[in]	instance				Vulkan instance handle.
+ * @param[in]	window					Reference to an ove::Window.
+ * @param[in]	numSwapchainImages		Number of swapchain images, usually 2 (double buffering) or 3 (triple buffering).
+ * @param[in]	preferredPresentMode	Preferred presentation mode, defaults to immediate if not found.
+ * @param[in]	validationLayers		Whether validation layers are enabled for the device.
+ */
 Device::Device(
 	vk::Instance instance,
 	const Window &window,
@@ -225,6 +285,7 @@ Device::Device(
 	std::vector<DeviceComparison> validDevices;
 	std::vector<vk::PhysicalDevice> physicalDevices = instance.enumeratePhysicalDevices();
 	
+	// Iterate through all devices
 	for (auto &device : physicalDevices) {
 		// Extensions
 		std::vector<const char*> supportedOptionalExtensions;
@@ -257,6 +318,7 @@ Device::Device(
 		});
 	}
 
+	// Choose and save details
 	selectedDevice = choosePhysicalDevice(validDevices);
 	physicalDevice = selectedDevice.device;
 	graphicsQueueFamily = selectedDevice.graphicsFamily;
@@ -266,6 +328,8 @@ Device::Device(
 
 	uint32_t graphicsQueueIndex, presentQueueIndex, transferQueueIndex;
 	{// Create logical device
+
+	// Validation layers
 	uint32_t enabledLayerCount;
 	const char * const *enabledLayerNames;
 	if (validationLayers) {
@@ -277,12 +341,12 @@ Device::Device(
 		enabledLayerNames = nullptr;
 	}
 
+	// Logical device creation
 	std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos = populateQueueCreateInfo(
 		physicalDevice,
 		graphicsQueueFamily, presentQueueFamily, transferQueueFamily,
 		&graphicsQueueIndex, &presentQueueIndex, &transferQueueIndex
 	);
-
 	vk::PhysicalDeviceFeatures deviceFeatures{};
 	vk::PhysicalDeviceDynamicRenderingFeatures dynamicRendering {vk::True};
 	vk::DeviceCreateInfo createInfo {
@@ -306,14 +370,27 @@ Device::Device(
 	}
 }
 
+/**
+ * @brief Destructs an ove::Device.
+ */
 Device::~Device() {
 	logicalDevice.destroy(vulkanAllocator);
 }
 
+/**
+ * @brief Returns a vulkan (logical) device handle.
+ *
+ * @return vk::Device handle.
+ */
 vk::Device Device::getLogicalDevice(void) const {
 	return logicalDevice;
 }
 
+/**
+ * @brief Returns a vulkan physical device handle.
+ *
+ * @return vk::PhysicalDevice handle.
+ */
 vk::PhysicalDevice Device::getPhysicalDevice(void) const {
 	return physicalDevice;
 }

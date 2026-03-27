@@ -7,8 +7,12 @@
 
 namespace ove
 {
-//
 
+/**
+ * @brief Vulkan device wrapper.
+ *
+ * Wrapper that tracks a logical device, its queues, and its corresponding physical device.
+ */
 class Device {
 	private:
 	vk::Device			logicalDevice;
@@ -18,6 +22,15 @@ class Device {
 	uint32_t graphicsQueueFamily, presentQueueFamily, transferQueueFamily;
 	vk::Queue graphicsQueue, presentQueue, transferQueue;
 
+	/**
+	 * @brief Constructs an ove::Device.
+	 *
+	 * @param[in]	instance				Vulkan instance handle.
+	 * @param[in]	window					Reference to an ove::Window.
+	 * @param[in]	numSwapchainImages		Number of swapchain images, usually 2 (double buffering) or 3 (triple buffering).
+	 * @param[in]	preferredPresentMode	Preferred presentation mode, defaults to immediate if not found.
+	 * @param[in]	validationLayers		Whether validation layers are enabled for the device.
+	 */
 	Device(
 		vk::Instance instance,
 		const Window &window,
@@ -25,6 +38,10 @@ class Device {
 		vk::PresentModeKHR preferredPresentMode,
 		bool validationLayers
 	);
+
+	/**
+	 * @brief Destructs an ove::Device.
+	 */
 	~Device();
 
 	// Delete some operators for RAII
@@ -32,8 +49,20 @@ class Device {
 	Device& operator=(const Device&) = delete;
 
 	// Getters
-	vk::Device			getLogicalDevice(void) const;
-	vk::PhysicalDevice	getPhysicalDevice(void) const;
+
+	/**
+	 * @brief Returns a vulkan (logical) device handle.
+	 *
+	 * @return vk::Device handle.
+	 */
+	vk::Device getLogicalDevice(void) const;
+
+	/**
+	 * @brief Returns a vulkan physical device handle.
+	 *
+	 * @return vk::PhysicalDevice handle.
+	 */
+	vk::PhysicalDevice getPhysicalDevice(void) const;
 };
 
 }

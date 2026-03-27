@@ -9,39 +9,42 @@
 
 namespace ove
 {
-//
 
+/**
+ * @brief Vulkan instance wrapper.
+ *
+ * Wrapper that tracks an instance and a debug messenger
+ */
 class Instance {
 	private:
 	vk::Instance instance;
-	vk::DebugUtilsMessengerEXT messenger;
+	vk::DebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
 
 	public:
-	explicit Instance(bool validationLayers);
+	/**
+	 * @brief Constructs an ove::Instance.
+	 *
+	 * @param[in]	validationLayers	Whether validation layers are enabled.
+	 */
+	Instance(bool validationLayers);
+
+	/**
+	 * @brief Destructs an ove::Instance.
+	 */
 	~Instance();
 
 	// Delete some operators for RAII
 	Instance(const Instance&) = delete;
 	Instance& operator=(const Instance&) = delete;
 
-	// Getters
+	/**
+	 * @brief Constructs an ove::Instance.
+	 *
+	 * @return Returns a vk::Instance handle
+	 */
 	vk::Instance getInstance(void) const;
 };
 
-class CleanupHelp {
-	private:
-	vk::Device logicalDevice;
-
-	public:
-	CleanupHelp(vk::Device logicalDevice) : logicalDevice(logicalDevice) {}
-	~CleanupHelp() {
-		logicalDevice.waitIdle();
-	}
-
-	// Delete some operators for RAII
-	CleanupHelp(const CleanupHelp&) = delete;
-	CleanupHelp& operator=(const CleanupHelp&) = delete;
-};
 
 class Engine {
 	private:
@@ -51,9 +54,18 @@ class Engine {
 	Device device;
 	Swapchain swapchain;
 
-	CleanupHelp cleanup;
-
 	public:
+	/**
+	 * @brief Constructs the engine.
+	 *
+	 * @param[in]	width					Window width.
+	 * @param[in]	height					Window height.
+	 * @param[in]	title					Window title.
+	 * @param[in]	validationLayers		Whether validation layers are enabled.
+	 * @param[in]	numSwapchainImages		Number of swapchain images.
+	 * @param[in]	numFramesInFlight		Number of frames in flight.
+	 * @param[in]	preferredPresentMode	Presentation mode.
+	 */
 	Engine(
 		int width,
 		int height,
@@ -69,14 +81,33 @@ class Engine {
 	Engine& operator=(const Engine&) = delete;
 
 	// Getters
-	const Window &getWindow(void) const;
+	/**
+	 * @brief Gets a reference to the window.
+	 *
+	 * @return Returns a ove::Window reference
+	 */
+	Window &getWindow(void) {return window;}
 
-	// Rendering
-	bool beginRendering(void) {return swapchain.beginRendering();}
-	bool endRendering(void) {return swapchain.endRendering();}
+	/**
+	 * @brief Gets a const reference to the window.
+	 *
+	 * @return Returns a const ove::Window reference
+	 */
+	const Window &getWindow(void) const {return window;}
 
-	// Change frames in flight count
-	void changeMaxFramesInFlight(uint32_t newMaxFramesInFlight) {swapchain.changeMaxFramesInFlight(newMaxFramesInFlight);}
+	/**
+	 * @brief Gets a reference to the swapchain.
+	 *
+	 * @return Returns a ove::Swapchain reference
+	 */
+	Swapchain &getSwapchain(void) {return swapchain;}
+
+	/**
+	 * @brief Gets a const reference to the swapchain.
+	 *
+	 * @return Returns a const ove::Swapchain reference
+	 */
+	const Swapchain &getSwapchain(void) const {return swapchain;}
 };
 
 }

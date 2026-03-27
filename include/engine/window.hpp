@@ -9,9 +9,21 @@
 namespace ove
 {
 
+/**
+ * @brief GLFW context class.
+ *
+ * Initializes and deinitializes GLFW.
+ */
 class GLFWContext {
 	public:
+	/**
+	 * @brief Initializes GLFW.
+	 */
 	GLFWContext(void);
+
+	/**
+	 * @brief Deinitializes GLFW.
+	 */
 	~GLFWContext();
 
 	// Delete some operators for RAII
@@ -19,25 +31,66 @@ class GLFWContext {
 	GLFWContext& operator=(const GLFWContext&) = delete;
 };
 
+/**
+ * @brief GLFW window wrapper class.
+ *
+ * Handles a GLFW window and its vulkan surface.
+ */
 class Window {
 	private:
-	GLFWwindow *window;
-	vk::SurfaceKHR surface;
 	vk::Instance vulkanInstance;
 
+	GLFWwindow *window;
+	vk::SurfaceKHR surface;
+
 	public:
+	/**
+	 * @brief Constructs an ove::Window.
+	 *
+	 * @param[in]	instance	vk::Instance handle
+	 * @param[in]	width		Window width
+	 * @param[in]	height		Window height
+	 * @param[in]	title		Window title
+	 *
+	 * @note Only to be called from the main thread.
+	 */
 	Window(vk::Instance instance, int width, int height, const char *title);
+
+	/**
+	 * @brief Destructs an ove::Window.
+	 */
 	~Window();
 
 	// Delete some operators for RAII
 	Window(const Window&) = delete;
 	Window& operator=(const Window&) = delete;
 
-	// Getters
+	/**
+	 * @brief Returns the associated GLFWwindow handle.
+	 *
+	 * @return GLFWwindow* handle.
+	 */
 	GLFWwindow *getWindow(void) const;
+
+	/**
+	 * @brief Returns the associated vulkan surface handle.
+	 *
+	 * @return vk::SurfaceKHR handle.
+	 */
 	vk::SurfaceKHR getSurface(void) const;
+
+	/**
+	 * @brief Returns the size of the window.
+	 *
+	 * @return vk::Extent2D dimensions.
+	 */
 	vk::Extent2D getFramebufferExtent(void) const;
 
+	/**
+	 * @brief Returns whether the window should close.
+	 *
+	 * @return boolean.
+	 */
 	bool shouldClose(void) const;
 
 	void pollEvents(void) const;		// TODO: remove this

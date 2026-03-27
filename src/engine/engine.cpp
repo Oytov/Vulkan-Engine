@@ -16,16 +16,18 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 namespace ove
 {
-//
 
-// Get required extensions
+/**
+ * @brief Gets required vulkan instance extensions.
+ *
+ * @return Vector containing the extensions.
+ */
 static std::vector<const char*> getRequiredInstanceExtensions(bool validationLayers) {
 	std::set<const char*> instanceExtensionsSet;
 
 	// Add GLFW extensions
 	uint32_t glfwExtensionCount = 0;
 	const char **glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
-
 	for (uint32_t i = 0; i < glfwExtensionCount; i++) {
 		instanceExtensionsSet.insert(glfwExtensions[i]);
 		std::cout << "Inserting GLFW ext " << glfwExtensions[i] << std::endl;
@@ -34,16 +36,19 @@ static std::vector<const char*> getRequiredInstanceExtensions(bool validationLay
 	// Portability extension for MACOS
 	instanceExtensionsSet.insert(vk::KHRPortabilityEnumerationExtensionName);
 
-	// Validation layers
+	// Validation layers related extensions
 	if (validationLayers) {
 		instanceExtensionsSet.insert(vk::EXTDebugUtilsExtensionName);
 	}
 
-	// Return a vector
 	return std::vector<const char*>(instanceExtensionsSet.begin(), instanceExtensionsSet.end());
 }
 
-// Validation layer callback
+/**
+ * @brief Validation layer messenger callback.
+ *
+ * TODO: proper logging
+ */
 VKAPI_ATTR vk::Bool32 VKAPI_CALL vulkanValidationLayerCallback(
 	vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
 	vk::DebugUtilsMessageTypeFlagsEXT types,
@@ -56,6 +61,11 @@ VKAPI_ATTR vk::Bool32 VKAPI_CALL vulkanValidationLayerCallback(
 	return vk::False;
 }
 
+/**
+ * @brief Constructs an ove::Instance.
+ *
+ * @param[in]	validationLayers	Whether validation layers are enabled.
+ */
 Instance::Instance(bool validationLayers) {
 	VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
 
@@ -114,6 +124,9 @@ Instance::Instance(bool validationLayers) {
 	}
 }
 
+/**
+ * @brief Destructs an ove::Instance.
+ */
 Instance::~Instance() {
 	if (messenger != VK_NULL_HANDLE) {
 		instance.destroyDebugUtilsMessengerEXT(messenger, vulkanAllocator);
@@ -122,10 +135,27 @@ Instance::~Instance() {
 	instance.destroy(vulkanAllocator);
 }
 
+/**
+ * @brief Constructs an ove::Instance.
+ *
+ * @return Returns a vk::Instance handle
+ */
 vk::Instance Instance::getInstance(void) const {
 	return instance;
 }
 
+
+/**
+ * @brief Constructs the engine.
+ *
+ * @param[in]	width					Window width.
+ * @param[in]	height					Window height.
+ * @param[in]	title					Window title.
+ * @param[in]	validationLayers		Whether validation layers are enabled.
+ * @param[in]	numSwapchainImages		Number of swapchain images.
+ * @param[in]	numFramesInFlight		Number of frames in flight.
+ * @param[in]	preferredPresentMode	Presentation mode.
+ */
 Engine::Engine(
 	int width,
 	int height,
@@ -139,12 +169,6 @@ Engine::Engine(
 	inst(validationLayers),
 	window(inst.getInstance(), width, height, title),
 	device(inst.getInstance(), window, numSwapchainImages, preferredPresentMode, validationLayers),
-	swapchain(device, window, numSwapchainImages, numFramesInFlight, preferredPresentMode),
-
-	cleanup(device.getLogicalDevice())
+	swapchain(device, window, numSwapchainImages, numFramesInFlight, preferredPresentMode)
 {}
-
-const Window &Engine::getWindow(void) const {
-	return window;
-}
 }

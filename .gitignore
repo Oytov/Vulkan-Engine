@@ -1,2 +1,3 @@
 *.exe
 count-lines.bat
+lib/*
