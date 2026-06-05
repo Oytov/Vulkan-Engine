@@ -1,7 +1,6 @@
-#include "engine/swapchain.hpp"
-#include "engine/common.hpp"
-
-#include <thread>
+#include "ove/common.hpp"
+#include "ove/swapchain.hpp"
+#include "ove/device.hpp"
 
 #include <iostream>
 
@@ -50,8 +49,6 @@ InFlightResources::InFlightResources(
  * @brief Destructs an ove::InFlightResources.
  */
 InFlightResources::~InFlightResources() {
-	device.waitIdle();
-
 	device.destroyCommandPool(commandPool, vulkanAllocator);
 	for (auto &frame : frameResources) {
 		device.destroySemaphore(frame.acquire, vulkanAllocator);
@@ -204,22 +201,14 @@ void Swapchain::_createSwapchain(
 	vk::PresentModeKHR preferredPresentMode,
 	vk::SwapchainKHR oldSwapchain
 ) {
-	{// Create Swapchain
-	_chooseSwapchainDetails(device.getPhysicalDevice(), window, numSwapchainImages, preferredPresentMode, &details);
+	vk::Device logicalDevice = Global::pDevice->getLogicalDevice();
 
-	vk::SharingMode sharingMode;
-	uint32_t queueFamilyIndexCount, *pQueueFamilyIndices;
-	uint32_t families[2] = {device.graphicsQueueFamily, device.presentQueueFamily};
-	if (device.graphicsQueueFamily == device.presentQueueFamily) {
-		sharingMode = vk::SharingMode::eExclusive;
-		queueFamilyIndexCount = 0;
-		pQueueFamilyIndices = nullptr;
-	}
-	else {
-		sharingMode = vk::SharingMode::eConcurrent;
-		queueFamilyIndexCount = 2;
-		pQueueFamilyIndices = families;
-	}
+	{// Create Swapchain
+	_chooseSwapchainDetails(Global::pDevice->getPhysicalDevice(), window, numSwapchainImages, preferredPresentMode, &details);
+
+	const uint32_t *pQueueFamilyIndices;
+	uint32_t queueFamilyIndexCount;
+	vk::SharingMode sharingMode = Global::pDevice->getGPUResourceSharingMode(&queueFamilyIndexCount, &pQueueFamilyIndices);
 
 	vk::SwapchainCreateInfoKHR createInfo {
 		{},
@@ -239,13 +228,13 @@ void Swapchain::_createSwapchain(
 		oldSwapchain
 	};
 
-	if (device.getLogicalDevice().createSwapchainKHR(&createInfo, vulkanAllocator, &swapchain) != vk::Result::eSuccess) {
+	if (logicalDevice.createSwapchainKHR(&createInfo, vulkanAllocator, &swapchain) != vk::Result::eSuccess) {
 		throw std::runtime_error("Swapchain creation failed");
 	}
 	}
 
 	{// Images and image views
-	images = device.getLogicalDevice().getSwapchainImagesKHR(swapchain);
+	images = logicalDevice.getSwapchainImagesKHR(swapchain);
 	details.swapchainImagesCount = images.size();
 	views.resize(images.size());
 
@@ -263,7 +252,7 @@ void Swapchain::_createSwapchain(
 			}
 		};
 
-		if (device.getLogicalDevice().createImageView(&createInfo, vulkanAllocator, &views[i]) != vk::Result::eSuccess) {
+		if (logicalDevice.createImageView(&createInfo, vulkanAllocator, &views[i]) != vk::Result::eSuccess) {
 			throw std::runtime_error("Swapchain image views creation failed");
 		}
 	}
@@ -272,12 +261,12 @@ void Swapchain::_createSwapchain(
 	{// Submit semaphores
 	// More semaphores are required
 	while (details.swapchainImagesCount > submitSemaphores.size()) {
-		submitSemaphores.push_back(device.getLogicalDevice().createSemaphore(vk::SemaphoreCreateInfo{}, vulkanAllocator));
+		submitSemaphores.push_back(logicalDevice.createSemaphore(vk::SemaphoreCreateInfo{}, vulkanAllocator));
 	}
 
 	// Less semaphores are required
 	while (details.swapchainImagesCount < submitSemaphores.size()) {
-		device.getLogicalDevice().destroySemaphore(submitSemaphores.back(), vulkanAllocator);
+		logicalDevice.destroySemaphore(submitSemaphores.back(), vulkanAllocator);
 		submitSemaphores.pop_back();
 	}
 	}
@@ -293,15 +282,13 @@ void Swapchain::_createSwapchain(
  * @param[in]	preferredPresentMode	Presentation mode
  */
 Swapchain::Swapchain(
-	const Device &device,
 	const Window &window,
 	uint32_t numSwapchainImages,
 	uint32_t numFramesInFlight,
 	vk::PresentModeKHR preferredPresentMode
 ) :
-	device(device),
 	window(window),
-	inFlightResources(device.getLogicalDevice(), numFramesInFlight, device.graphicsQueueFamily)
+	inFlightResources(Global::pDevice->getLogicalDevice(), numFramesInFlight, Global::pDevice->graphicsQueueFamily)
 {
 	_createSwapchain(numSwapchainImages, preferredPresentMode, VK_NULL_HANDLE);
 }
@@ -310,17 +297,17 @@ Swapchain::Swapchain(
  * @brief Destructs an ove::Swapchain.
  */
 Swapchain::~Swapchain() {
-	device.getLogicalDevice().waitIdle();
+	vk::Device logicalDevice = Global::pDevice->getLogicalDevice();		// Todo: remove this
 
 	for (auto &i : submitSemaphores) {
-		device.getLogicalDevice().destroySemaphore(i, vulkanAllocator);
+		logicalDevice.destroySemaphore(i, vulkanAllocator);
 	}
 
 	for (auto &i : views) {
-		device.getLogicalDevice().destroyImageView(i, vulkanAllocator);
+		logicalDevice.destroyImageView(i, vulkanAllocator);
 	}
 
-	device.getLogicalDevice().destroySwapchainKHR(swapchain, vulkanAllocator);
+	logicalDevice.destroySwapchainKHR(swapchain, vulkanAllocator);
 }
 
 /**
@@ -333,40 +320,38 @@ void Swapchain::recreate(
 	uint32_t numSwapchainImages,
 	vk::PresentModeKHR preferredPresentMode
 ) {
-	vk::Extent2D extent = window.getFramebufferExtent();
-	while (extent.width == 0 || extent.height == 0) {
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		window.pollEvents();
-		extent = window.getFramebufferExtent();
-	}
+	vk::Device logicalDevice = Global::pDevice->getLogicalDevice();		// Todo: remove this
 
-	device.getLogicalDevice().waitIdle();
+	window.waitUntilRestored(Global::pGlfwContext->onMainThread());
+
+	logicalDevice.waitIdle();
 
 	// Cleanup
 	for (auto &i : views) {
-		device.getLogicalDevice().destroyImageView(i, vulkanAllocator);
+		logicalDevice.destroyImageView(i, vulkanAllocator);
 	}
 
 	vk::SwapchainKHR oldSwapchain = swapchain;
 
 	_createSwapchain(numSwapchainImages, preferredPresentMode, oldSwapchain);
 
-	device.getLogicalDevice().destroySwapchainKHR(oldSwapchain, vulkanAllocator);
+	logicalDevice.destroySwapchainKHR(oldSwapchain, vulkanAllocator);
 }
 
 /**
  * @brief Prepares to render a frame.
  */
 void Swapchain::beginRendering(void) {
+	vk::Device logicalDevice = Global::pDevice->getLogicalDevice();
 	vk::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
 
 	{// Acquire frame resources and swapchain image
-	if (device.getLogicalDevice().waitForFences(inFlightResources.getInFlightFence(), vk::True, UINT64_MAX) != vk::Result::eSuccess) {
+	if (logicalDevice.waitForFences(inFlightResources.getInFlightFence(), vk::True, UINT64_MAX) != vk::Result::eSuccess) {
 		throw std::runtime_error("Acquiring frame fence failed");
 	}
 
 	vk::Result res;
-	while ( (res = device.getLogicalDevice().acquireNextImageKHR(
+	while ( (res = logicalDevice.acquireNextImageKHR(
 		swapchain,
 		UINT64_MAX,
 		inFlightResources.getAcquireSemaphore(),
@@ -382,7 +367,7 @@ void Swapchain::beginRendering(void) {
 		}
 	}
 
-	device.getLogicalDevice().resetFences(inFlightResources.getInFlightFence());
+	logicalDevice.resetFences(inFlightResources.getInFlightFence());
 
 	commandBuffer.reset();
 	commandBuffer.begin(vk::CommandBufferBeginInfo{});
@@ -436,6 +421,22 @@ void Swapchain::beginRendering(void) {
 
 	commandBuffer.beginRendering(&renderingInfo);
 	}
+
+	{// Viewport and scissor
+	VkExtent2D renderTargetSize = window.getFramebufferExtent();
+
+	vk::Viewport viewport {
+		0.0f, 0.0f,
+		(float)renderTargetSize.width, (float)renderTargetSize.height,
+		0.0f, 1.0f
+	};
+	commandBuffer.setViewport(0, 1, &viewport);
+
+	vk::Rect2D scissor {
+		{0, 0}, renderTargetSize
+	};
+	commandBuffer.setScissor(0, 1, &scissor);
+	}
 }
 
 /**
@@ -486,7 +487,7 @@ bool Swapchain::endRendering(void) {
 		1, &commandBuffer,
 		1, signalSemaphores
 	};
-	device.graphicsQueue.submit(submitInfo, inFlightResources.getInFlightFence());
+	Global::pDevice->graphicsQueue.submit(submitInfo, inFlightResources.getInFlightFence());
 	}
 
 	// Increment frame index
@@ -500,7 +501,7 @@ bool Swapchain::endRendering(void) {
 		1, &swapchain, &swapchainImageIndex
 	};
 
-	vk::Result res = device.presentQueue.presentKHR(&presentInfo);
+	vk::Result res = Global::pDevice->presentQueue.presentKHR(&presentInfo);
 	if (res == vk::Result::eSuccess || res == vk::Result::eSuboptimalKHR) {
 		return true;
 	}

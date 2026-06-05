@@ -1,7 +1,8 @@
-#include "engine/device.hpp"
-#include "engine/common.hpp"
-#include "engine/window.hpp"
-#include "engine/swapchain.hpp"
+#include "ove/device.hpp"
+#include "ove/common.hpp"
+#include "ove/window.hpp"
+#include "ove/instance.hpp"
+#include "ove/swapchain.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -274,16 +275,18 @@ static std::vector<vk::DeviceQueueCreateInfo> populateQueueCreateInfo(
  * @param[in]	validationLayers		Whether validation layers are enabled for the device.
  */
 Device::Device(
-	vk::Instance instance,
 	const Window &window,
 	uint32_t numSwapchainImages,
-	vk::PresentModeKHR preferredPresentMode,
-	bool validationLayers
+	vk::PresentModeKHR preferredPresentMode
 ) {
+	if (Global::pDevice != nullptr) {
+		throw std::runtime_error("Device already created");
+	}
+
 	DeviceComparison selectedDevice;
 	{// Choose physical device
 	std::vector<DeviceComparison> validDevices;
-	std::vector<vk::PhysicalDevice> physicalDevices = instance.enumeratePhysicalDevices();
+	std::vector<vk::PhysicalDevice> physicalDevices = Global::pInstance->getInstance().enumeratePhysicalDevices();
 	
 	// Iterate through all devices
 	for (auto &device : physicalDevices) {
@@ -332,7 +335,7 @@ Device::Device(
 	// Validation layers
 	uint32_t enabledLayerCount;
 	const char * const *enabledLayerNames;
-	if (validationLayers) {
+	if (Global::pInstance->getValidationLayersEnabled()) {
 		enabledLayerCount = validationLayerNames.size();
 		enabledLayerNames = validationLayerNames.data();
 	}
@@ -367,32 +370,46 @@ Device::Device(
 	graphicsQueue = logicalDevice.getQueue(graphicsQueueFamily, graphicsQueueIndex);
 	presentQueue  = logicalDevice.getQueue(presentQueueFamily,  presentQueueIndex);
 	transferQueue = logicalDevice.getQueue(transferQueueFamily, transferQueueIndex);
+
+	queueFamilyIndicesGPUResource[0] = graphicsQueueFamily;
+	queueFamilyIndicesGPUResource[1] = transferQueueFamily;
 	}
+
+	Global::pDevice = this;
 }
 
 /**
  * @brief Destructs an ove::Device.
  */
 Device::~Device() {
+	Global::pDevice = nullptr;
 	logicalDevice.destroy(vulkanAllocator);
 }
 
 /**
- * @brief Returns a vulkan (logical) device handle.
+ * @brief Gets details needed for resource creation like buffers and images.
  *
- * @return vk::Device handle.
+ * @param[out]	pQueueFamilyIndexCount	Number of queue family indices in the array.
+ * @param[out]	ppQueueFamilyIndices	Pointer to the array.
+ *
+ * @return Sharing mode for stuff like buffers and images.
  */
-vk::Device Device::getLogicalDevice(void) const {
-	return logicalDevice;
+vk::SharingMode Device::getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCount, const uint32_t **ppQueueFamilyIndices) const {
+	if (graphicsQueueFamily == transferQueueFamily) {
+		*pQueueFamilyIndexCount = 0;
+		*ppQueueFamilyIndices = nullptr;
+		return vk::SharingMode::eExclusive;
+	}
+	else {
+		*pQueueFamilyIndexCount = 2;
+		*ppQueueFamilyIndices = queueFamilyIndicesGPUResource;
+		return vk::SharingMode::eConcurrent;
+	}
 }
 
-/**
- * @brief Returns a vulkan physical device handle.
- *
- * @return vk::PhysicalDevice handle.
- */
-vk::PhysicalDevice Device::getPhysicalDevice(void) const {
-	return physicalDevice;
+namespace Global
+{
+Device *pDevice = nullptr;
 }
 
 }

@@ -1,6 +1,8 @@
 #ifndef ove_window_hpp
 #define ove_window_hpp
 
+#include <thread>
+
 #include <vulkan/vulkan.hpp>
 
 #define GLFW_INCLUDE_NONE
@@ -15,6 +17,9 @@ namespace ove
  * Initializes and deinitializes GLFW.
  */
 class GLFWContext {
+	private:
+	std::thread::id mainThreadID;
+
 	public:
 	/**
 	 * @brief Initializes GLFW.
@@ -29,6 +34,8 @@ class GLFWContext {
 	// Delete some operators for RAII
 	GLFWContext(const GLFWContext&) = delete;
 	GLFWContext& operator=(const GLFWContext&) = delete;
+
+	bool onMainThread(void) {return std::this_thread::get_id() == mainThreadID;}
 };
 
 /**
@@ -38,8 +45,6 @@ class GLFWContext {
  */
 class Window {
 	private:
-	vk::Instance vulkanInstance;
-
 	GLFWwindow *window;
 	vk::SurfaceKHR surface;
 
@@ -47,14 +52,13 @@ class Window {
 	/**
 	 * @brief Constructs an ove::Window.
 	 *
-	 * @param[in]	instance	vk::Instance handle
 	 * @param[in]	width		Window width
 	 * @param[in]	height		Window height
 	 * @param[in]	title		Window title
 	 *
 	 * @note Only to be called from the main thread.
 	 */
-	Window(vk::Instance instance, int width, int height, const char *title);
+	Window(int width, int height, const char *title);
 
 	/**
 	 * @brief Destructs an ove::Window.
@@ -93,8 +97,18 @@ class Window {
 	 */
 	bool shouldClose(void) const;
 
+	/**
+	 * @brief Waits until the window is restored.
+	 */
+	void waitUntilRestored(bool pollEvents) const;
+
 	void pollEvents(void) const;		// TODO: remove this
 };
+
+namespace Global
+{
+extern GLFWContext *pGlfwContext;
+}
 
 }
 

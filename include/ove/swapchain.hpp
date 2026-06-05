@@ -1,8 +1,7 @@
 #ifndef ove_swapchain_hpp
 #define ove_swapchain_hpp
 
-#include "engine/window.hpp"
-#include "engine/device.hpp"
+#include "ove/window.hpp"
 
 // #include <tuple>
 
@@ -55,7 +54,7 @@ struct _FrameResource {
  */
 class InFlightResources {
 	private:
-	vk::Device device;
+	vk::Device device;		// Todo remove this
 	uint32_t maxFramesInFlight, currentFrameIndex = 0;
 
 	vk::CommandPool commandPool;
@@ -80,7 +79,7 @@ class InFlightResources {
 	 */
 	~InFlightResources();
 
-	// Delete some operators for RAII
+	// Delete copy operators for RAII
 	InFlightResources(const InFlightResources&) = delete;
 	InFlightResources& operator=(const InFlightResources&) = delete;
 
@@ -120,7 +119,6 @@ class InFlightResources {
 
 class Swapchain {
 	private:
-	const Device &device;
 	const Window &window;
 
 	vk::SwapchainKHR swapchain;
@@ -152,14 +150,12 @@ class Swapchain {
 	/**
 	 * @brief Constructs an ove::Swapchain.
 	 *
-	 * @param[in]	device					const ove::Device reference
 	 * @param[in]	window					const ove::Window reference
 	 * @param[in]	numSwapchainImages		Number of swapchain images
 	 * @param[in]	numFramesInFlight		Number of frames in flight
 	 * @param[in]	preferredPresentMode	Presentation mode
 	 */
 	Swapchain(
-		const Device &device,
 		const Window &window,
 		uint32_t numSwapchainImages,
 		uint32_t numFramesInFlight,
@@ -204,6 +200,20 @@ class Swapchain {
 	 * @return true if the frame was presented and vice versa.
 	 */
 	bool endRendering(void);
+
+	/**
+	 * @brief Returns a const reference to the in flight resources handler.
+	 *
+	 * @return const InFlightResources reference.
+	 */
+	const InFlightResources &getInflightResourceHandler(void) const {return inFlightResources;}
+
+	/**
+	 * @brief Returns a reference to the in flight resources handler.
+	 *
+	 * @return InFlightResources reference.
+	 */
+	InFlightResources &getInflightResourceHandler(void) {return inFlightResources;}
 
 };
 

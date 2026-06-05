@@ -8,6 +8,8 @@
 namespace ove
 {
 
+constexpr auto vulkanApiVersion = vk::ApiVersion13;
+
 constexpr vk::AllocationCallbacks *vulkanAllocator = nullptr;
 
 constexpr std::array validationLayerNames = {"VK_LAYER_KHRONOS_validation"};
