@@ -50,7 +50,7 @@ class Instance {
 	bool getValidationLayersEnabled(void) const {return validationLayersEnabled;}
 };
 
-namespace Global
+namespace global
 {
 //
 

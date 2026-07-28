@@ -158,7 +158,7 @@ static bool chooseQueueFamilies(
 struct DeviceComparison {
 	vk::PhysicalDevice device;								///< Vulkan physical device handle
 	std::vector<const char*> supportedOptionalExtensions;	///< Vector of all the supported optional-extensions
-	SwapchainDetails swapchainDetails;						///< Supported swapchain details
+	internal::SwapchainDetails swapchainDetails;						///< Supported swapchain details
 	uint32_t graphicsFamily, presentFamily, transferFamily;	///< Queue families
 };
 
@@ -169,7 +169,7 @@ struct DeviceComparison {
  *
  * @return Best device from the valid devices.
  */
-DeviceComparison choosePhysicalDevice(const std::vector<DeviceComparison> &validDevices) {		// Todo: better decision
+static DeviceComparison choosePhysicalDevice(const std::vector<DeviceComparison> &validDevices) {		// Todo: better decision
 	if (validDevices.empty()) {
 		throw std::runtime_error("No valid devices");
 	}
@@ -265,28 +265,20 @@ static std::vector<vk::DeviceQueueCreateInfo> populateQueueCreateInfo(
 	}
 }
 
-/**
- * @brief Constructs an ove::Device.
- *
- * @param[in]	instance				Vulkan instance handle.
- * @param[in]	window					Reference to an ove::Window.
- * @param[in]	numSwapchainImages		Number of swapchain images, usually 2 (double buffering) or 3 (triple buffering).
- * @param[in]	preferredPresentMode	Preferred presentation mode, defaults to immediate if not found.
- * @param[in]	validationLayers		Whether validation layers are enabled for the device.
- */
+
 Device::Device(
 	const Window &window,
 	uint32_t numSwapchainImages,
 	vk::PresentModeKHR preferredPresentMode
 ) {
-	if (Global::pDevice != nullptr) {
+	if (global::pDevice != nullptr) {
 		throw std::runtime_error("Device already created");
 	}
 
 	DeviceComparison selectedDevice;
 	{// Choose physical device
 	std::vector<DeviceComparison> validDevices;
-	std::vector<vk::PhysicalDevice> physicalDevices = Global::pInstance->getInstance().enumeratePhysicalDevices();
+	std::vector<vk::PhysicalDevice> physicalDevices = global::pInstance->getInstance().enumeratePhysicalDevices();
 	
 	// Iterate through all devices
 	for (auto &device : physicalDevices) {
@@ -298,8 +290,8 @@ Device::Device(
 		}
 
 		// Swapchain details
-		SwapchainDetails swapchainDetails;
-		if (!_chooseSwapchainDetails(device, window, numSwapchainImages, preferredPresentMode, &swapchainDetails)) {
+		internal::SwapchainDetails swapchainDetails;
+		if (!internal::chooseSwapchainDetails(device, window, numSwapchainImages, preferredPresentMode, &swapchainDetails)) {
 			std::cout << "Skipping device, swapchain not supported\n";
 			continue;
 		}
@@ -335,7 +327,7 @@ Device::Device(
 	// Validation layers
 	uint32_t enabledLayerCount;
 	const char * const *enabledLayerNames;
-	if (Global::pInstance->getValidationLayersEnabled()) {
+	if (global::pInstance->getValidationLayersEnabled()) {
 		enabledLayerCount = validationLayerNames.size();
 		enabledLayerNames = validationLayerNames.data();
 	}
@@ -375,25 +367,30 @@ Device::Device(
 	queueFamilyIndicesGPUResource[1] = transferQueueFamily;
 	}
 
-	Global::pDevice = this;
+	global::pDevice = this;
 }
 
-/**
- * @brief Destructs an ove::Device.
- */
+
 Device::~Device() {
-	Global::pDevice = nullptr;
+	for (const auto &fence : fences) {
+		logicalDevice.destroyFence(fence, vulkanAllocator);
+	}
+
+	global::pDevice = nullptr;
 	logicalDevice.destroy(vulkanAllocator);
 }
 
-/**
- * @brief Gets details needed for resource creation like buffers and images.
- *
- * @param[out]	pQueueFamilyIndexCount	Number of queue family indices in the array.
- * @param[out]	ppQueueFamilyIndices	Pointer to the array.
- *
- * @return Sharing mode for stuff like buffers and images.
- */
+vk::Fence Device::createFence(vk::FenceCreateFlags flags) {
+	vk::Fence fence = logicalDevice.createFence({flags}, vulkanAllocator);
+	fences.insert(fence);
+	return fence;
+}
+
+void Device::destroyFence(vk::Fence fence) {
+	fences.erase(fence);
+	logicalDevice.destroyFence(fence);
+}
+
 vk::SharingMode Device::getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCount, const uint32_t **ppQueueFamilyIndices) const {
 	if (graphicsQueueFamily == transferQueueFamily) {
 		*pQueueFamilyIndexCount = 0;
@@ -407,7 +404,7 @@ vk::SharingMode Device::getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCou
 	}
 }
 
-namespace Global
+namespace global
 {
 Device *pDevice = nullptr;
 }

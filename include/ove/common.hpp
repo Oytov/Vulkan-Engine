@@ -5,6 +5,9 @@
 
 #include <vulkan/vulkan.hpp>
 
+// Todo: cross compiler support
+#define OVE_ALLOCA(x) alloca(x)
+
 namespace ove
 {
 

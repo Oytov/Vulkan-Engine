@@ -1,6 +1,8 @@
 #ifndef ove_device_hpp
 #define ove_device_hpp
 
+#include <set>
+
 #include "ove/window.hpp"
 
 #include <vulkan/vulkan.hpp>
@@ -18,11 +20,13 @@ class Device {
 	vk::Device			logicalDevice;
 	vk::PhysicalDevice	physicalDevice;
 
+	std::set<vk::Fence> fences;
+
+	uint32_t queueFamilyIndicesGPUResource[2];
+
 	public:
 	uint32_t graphicsQueueFamily, presentQueueFamily, transferQueueFamily;
 	vk::Queue graphicsQueue, presentQueue, transferQueue;
-
-	uint32_t queueFamilyIndicesGPUResource[2];
 
 	/**
 	 * @brief Constructs an ove::Device.
@@ -45,6 +49,24 @@ class Device {
 	// Delete copy operators for RAII
 	Device(const Device&) = delete;
 	Device& operator=(const Device&) = delete;
+
+	// Write some better category here idk
+
+	/**
+	 * @brief Creates a fence.
+	 *
+	 * @param[in]	flags	Creation flags
+	 *
+	 * @return vk::Fence handle.
+	 */
+	vk::Fence createFence(vk::FenceCreateFlags flags = {});
+
+	/**
+	 * @brief Destroys a fence.
+	 *
+	 * @param[in]	fence	The fence to destroy
+	 */
+	void destroyFence(vk::Fence fence);
 
 	// Getters
 
@@ -78,7 +100,7 @@ class Device {
 	vk::SharingMode getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCount, const uint32_t **ppQueueFamilyIndices) const;
 };
 
-namespace Global
+namespace global
 {
 extern Device *pDevice;
 }

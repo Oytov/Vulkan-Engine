@@ -2,6 +2,8 @@
 #include "ove/window.hpp"
 #include "ove/instance.hpp"
 
+#include "OytovSimpleLogging.hpp"
+
 #include <thread>
 #include <iostream>
 #include <stdexcept>
@@ -15,7 +17,7 @@
 namespace ove
 {
 
-namespace Global
+namespace global
 {
 GLFWContext *pGlfwContext = nullptr;
 }
@@ -24,11 +26,9 @@ static void GLFWErrorCallback(int error_code, const char *description) {
 	std::cerr << "GLFW error, code: " << error_code << ", description: " << description << std::endl;
 }
 
-/**
- * @brief Initializes GLFW.
- */
+
 GLFWContext::GLFWContext(void) {
-	if (Global::pGlfwContext != nullptr) throw std::runtime_error("GLFW already initialized");
+	if (global::pGlfwContext != nullptr) throw std::runtime_error("GLFW already initialized");
 
 	// Main thread id
 	mainThreadID = std::this_thread::get_id();
@@ -40,27 +40,18 @@ GLFWContext::GLFWContext(void) {
 		throw std::runtime_error("GLFW Initialization failed");
 	}
 
-	Global::pGlfwContext = this;
+	global::pGlfwContext = this;
+
+	oslInfo << "GLFW context initialized";
 }
 
-/**
- * @brief Deinitializes GLFW.
- */
+
 GLFWContext::~GLFWContext() {
-	Global::pGlfwContext = nullptr;
+	global::pGlfwContext = nullptr;
 	glfwTerminate();
 }
 
 
-/**
- * @brief Constructs an ove::Window.
- *
- * @param[in]	width		Window width
- * @param[in]	height		Window height
- * @param[in]	title		Window title
- *
- * @note Only to be called from the main thread.
- */
 Window::Window(int width, int height, const char *title) {
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
@@ -72,63 +63,45 @@ Window::Window(int width, int height, const char *title) {
 
 
 	VkSurfaceKHR temp;
-	if (glfwCreateWindowSurface(Global::pInstance->getInstance(), window, (const VkAllocationCallbacks*)vulkanAllocator, &temp) != VK_SUCCESS) {
+	if (glfwCreateWindowSurface(global::pInstance->getInstance(), window, (const VkAllocationCallbacks*)vulkanAllocator, &temp) != VK_SUCCESS) {
 		glfwDestroyWindow(window);
 		throw std::runtime_error("GLFW window surface creation failed");
 	}
 
 	surface = vk::SurfaceKHR(temp);
+
+	oslInfo << "Window '" << title << "' created";
 }
 
-/**
- * @brief Destructs an ove::Window.
- */
+
 Window::~Window() {
 	glfwDestroyWindow(window);
-	Global::pInstance->getInstance().destroySurfaceKHR(surface, vulkanAllocator);
+	global::pInstance->getInstance().destroySurfaceKHR(surface, vulkanAllocator);
 }
 
-/**
- * @brief Returns the associated GLFWwindow handle.
- *
- * @return GLFWwindow* handle.
- */
+
 GLFWwindow *Window::getWindow(void) const {
 	return window;
 }
 
-/**
- * @brief Returns the associated vulkan surface handle.
- *
- * @return vk::SurfaceKHR handle.
- */
+
 vk::SurfaceKHR Window::getSurface(void) const {
 	return surface;
 }
 
-/**
- * @brief Returns the size of the window.
- *
- * @return vk::Extent2D dimensions.
- */
+
 vk::Extent2D Window::getFramebufferExtent(void) const {
 	int width, height;
 	glfwGetFramebufferSize(window, &width, &height);
 	return vk::Extent2D(width, height);
 }
 
-/**
- * @brief Returns whether the window should close.
- *
- * @return boolean.
- */
+
 bool Window::shouldClose(void) const {
 	return glfwWindowShouldClose(window);
 }
 
-/**
- * @brief Waits until the window is restored.
- */
+
 void Window::waitUntilRestored(bool pollEvents) const {
 	vk::Extent2D extent = getFramebufferExtent();
 

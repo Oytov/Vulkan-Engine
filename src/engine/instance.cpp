@@ -4,10 +4,7 @@
 #include "ove/instance.hpp"
 #include "ove/common.hpp"
 
-#define OYTOV_SIMPLE_LOGGING_IMPLEMENTATION
-#define OSL_NO_DATE_LOGGING
-#define OSL_COLORFUL
-#include "OytovSimpleLogging.h"
+#include "OytovSimpleLogging.hpp"
 
 #include <iostream>
 #include <vector>
@@ -20,14 +17,6 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 namespace ove
 {
-
-/**
- * @brief Gets required vulkan instance extensions.
- *
- * @param[in]	validationLayersEnabled	Whether validation layers are enabled.
- *
- * @return Vector containing the extensions.
- */
 static std::vector<const char*> getRequiredInstanceExtensions(bool validationLayersEnabled) {
 	std::set<const char*> instanceExtensionsSet;
 
@@ -36,32 +25,28 @@ static std::vector<const char*> getRequiredInstanceExtensions(bool validationLay
 	const char **glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
 	for (uint32_t i = 0; i < glfwExtensionCount; i++) {
 		if ( instanceExtensionsSet.insert(glfwExtensions[i]).second ) {
-			oslLogVerbose("Added vulkan instance extension %s\n", glfwExtensions[i]);
+			oslVerbose << "Added vulkan instance extension " << glfwExtensions[i];
 		}
 	}
 
 	// Apple compatibility
 	#ifdef __APPLE__
 	if ( instanceExtensionsSet.insert(vk::KHRPortabilityEnumerationExtensionName).second ) {
-		oslLogVerbose("Added vulkan instance extension %s\n", vk::KHRPortabilityEnumerationExtensionName);
+		oslVerbose << "Added vulkan instance extension " << vk::KHRPortabilityEnumerationExtensionName;
 	}
 	#endif
 
 	// Validation layers related extensions
 	if (validationLayersEnabled) {
 		if ( instanceExtensionsSet.insert(vk::EXTDebugUtilsExtensionName).second ) {
-			oslLogVerbose("Added vulkan instance extension %s\n", vk::EXTDebugUtilsExtensionName);
+			oslVerbose << "Added vulkan instance extension " << vk::EXTDebugUtilsExtensionName;
 		}
 	}
 
 	return std::vector<const char*>(instanceExtensionsSet.begin(), instanceExtensionsSet.end());
 }
 
-/**
- * @brief Validation layer messenger callback.
- *
- * TODO: proper logging
- */
+
 VKAPI_ATTR vk::Bool32 VKAPI_CALL vulkanValidationLayerCallback(
 	vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
 	vk::DebugUtilsMessageTypeFlagsEXT types,
@@ -70,17 +55,13 @@ VKAPI_ATTR vk::Bool32 VKAPI_CALL vulkanValidationLayerCallback(
 ) {
 	(void)userData; (void)severity; (void)types;
 
-	std::cerr << "Vulkan validation layer: " << data->pMessage << std::endl;
+	oslWarn << "Vulkan validation layer: " << data->pMessage << std::endl;
 	return vk::False;
 }
 
-/**
- * @brief Constructs an ove::Instance.
- *
- * @param[in]	validationLayersEnabled	Whether validation layers are enabled.
- */
+
 Instance::Instance(bool validationLayersEnabled) : validationLayersEnabled(validationLayersEnabled) {
-	if (Global::pInstance != nullptr) {
+	if (global::pInstance != nullptr) {
 		throw std::runtime_error("Vulkan already initialized");
 	}
 
@@ -146,12 +127,10 @@ Instance::Instance(bool validationLayersEnabled) : validationLayersEnabled(valid
 		throw std::runtime_error("Debug messenger creation failed");
 	}
 
-	Global::pInstance = this;
+	global::pInstance = this;
 }
 
-/**
- * @brief Destructs an ove::Instance.
- */
+
 Instance::~Instance() {
 	if (messenger != VK_NULL_HANDLE) {
 		instance.destroyDebugUtilsMessengerEXT(messenger, vulkanAllocator);
@@ -160,7 +139,8 @@ Instance::~Instance() {
 	instance.destroy(vulkanAllocator);
 }
 
-namespace Global
+
+namespace global
 {
 Instance *pInstance = nullptr;
 }

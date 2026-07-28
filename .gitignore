@@ -1,6 +1,5 @@
 *.exe
 count-lines.bat
-lib/*
 c_file_hashes.json
-*.frag
-*.vert
+*.spv
+build/

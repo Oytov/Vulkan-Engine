@@ -6,28 +6,18 @@
 
 #include <vulkan/vulkan.hpp>
 
-#define logicalDevice (Global::pDevice->getLogicalDevice())
+#define logicalDevice (global::pDevice->getLogicalDevice())
 
 namespace ove
 {
-
-/**
- * @brief Creates a shader module from code in memory using C-style pointers.
- */
 ShaderModule::ShaderModule(const uint32_t *pCode, size_t codeSize) {
 	shaderModule = logicalDevice.createShaderModule({{}, codeSize, pCode}, vulkanAllocator);
 }
 
-/**
- * @brief Creates a shader module from code in memory using vulkan array proxy.
- */
-ShaderModule::ShaderModule(const  vk::ArrayProxy<uint32_t> &code) {
+ShaderModule::ShaderModule(const vk::ArrayProxy<uint32_t> &code) {
 	shaderModule = logicalDevice.createShaderModule({{}, code.size(), code.data()}, vulkanAllocator);
 }
 
-/**
- * @brief Creates a shader module from a file on disk.
- */
 ShaderModule::ShaderModule(const char *fileName) {
 	std::ifstream file(fileName, std::ios::binary);
 	if (!file) {
@@ -48,9 +38,7 @@ ShaderModule::ShaderModule(const char *fileName) {
 	delete [] buf;
 }
 
-/**
- * @brief Destructs the shader module.
- */
+
 ShaderModule::~ShaderModule() {
 	if (shaderModule != VK_NULL_HANDLE) logicalDevice.destroyShaderModule(shaderModule, vulkanAllocator);
 }
@@ -64,16 +52,12 @@ ShaderModule& ShaderModule::operator=(ShaderModule&& other) noexcept {
 }
 
 
-/**
- * @brief Constructs an ove::PipelineManager.
- */
+
 PipelineManager::PipelineManager() {
 	pipelineCache = logicalDevice.createPipelineCache({}, vulkanAllocator);
 }
 
-/**
- * @brief Deconstructs an ove::PipelineManager.
- */
+
 PipelineManager::~PipelineManager() {
 	for (auto & i : pipelineLayouts) {
 		logicalDevice.destroyPipelineLayout(i, vulkanAllocator);
@@ -86,28 +70,7 @@ PipelineManager::~PipelineManager() {
 	if (pipelineCache != VK_NULL_HANDLE) logicalDevice.destroyPipelineCache(pipelineCache, vulkanAllocator);
 }
 
-/**
- * @brief Creates a vertex and fragment shader only pipeline.
- *
- * @param[in]	pipelineLayout					vk::PipelineLayout handle
- * @param[in]	vertexShaderModule				vk::ShaderModule handle for the vertex shader
- * @param[in]	fragmentShaderModule			vk::ShaderModule handle for the fragment shader
- * @param[in]	vertexBindingDescriptionCount						
- * @param[in]	pVertexBindingDescriptions					
- * @param[in]	vertexAttributeDescriptionCount					
- * @param[in]	pVertexAttributeDescriptions					
- * @param[in]	topology						Topology that the vertices form
- * @param[in]	primitiveRestart				Whether primitive restart is enabled (for strips/fans)
- * @param[in]	polygonMode						How each polygon is rendered
- * @param[in]	cullMode						Which face is culled
- * @param[in]	frontFace						Which face is considered the front face
- * @param[in]	depthTest						If depth testing is enabled
- * @param[in]	depthWrite						If depth test results are written to the depth buffer
- * @param[in]	depthCompareOp					Depth test compare operation
- * @param[in]	onlyOpaqueGeometry				If only opaque geometry is rendered (color blending)
- *
- * @return vk::Pipeline handle
- */
+
 vk::Pipeline PipelineManager::createPipeline(
 	vk::PipelineLayout pipelineLayout,
 
@@ -208,7 +171,7 @@ vk::Pipeline PipelineManager::createPipeline(
 	vk::PipelineRenderingCreateInfo renderingInfo {
 		0,
 		colorAttachmentFormats.size(), colorAttachmentFormats.data(),		// Todo: formats
-		{}, {}
+		vk::Format::eD32Sfloat, {}		// Todo depth format choosing
 	};
 
 	vk::PipelineCreateFlags flags = {};
@@ -232,22 +195,13 @@ vk::Pipeline PipelineManager::createPipeline(
 		&renderingInfo
 	};
 
-	vk::Pipeline pipeline = Global::pDevice->getLogicalDevice().createGraphicsPipeline(pipelineCache, createInfo, vulkanAllocator).value;	//todo return value check
+	vk::Pipeline pipeline = global::pDevice->getLogicalDevice().createGraphicsPipeline(pipelineCache, createInfo, vulkanAllocator).value;	//todo return value check
 	pipelines.insert(pipeline);
 
 	return pipeline;
 }
 
-/**
- * @brief Creates a pipeline layout.
- *
- * @param[in]	setLayoutCount			Number of descriptor sets
- * @param[in]	pSetLayouts				Layouts of the descriptor sets
- * @param[in]	pushConstantRangeCount	Number of push constant ranges
- * @param[in]	pPushConstantRanges		Push constant ranges details
- *
- * @return vk::PipelineLayout handle
- */
+
 vk::PipelineLayout PipelineManager::createPipelineLayout(
     uint32_t setLayoutCount,
     const vk::DescriptorSetLayout* pSetLayouts,
@@ -266,22 +220,14 @@ vk::PipelineLayout PipelineManager::createPipelineLayout(
 	return layout;
 }
 
-/**
- * @brief Destroys a pipeline.
- *
- * @param[in]	pipeline	Pipeline creates with this manager
- */
+
 void PipelineManager::destroyPipeline(vk::Pipeline pipeline) {
 	if (pipelines.erase(pipeline) == 1) {
 		logicalDevice.destroyPipeline(pipeline, vulkanAllocator);
 	}
 }
 
-/**
- * @brief Destroys a pipeline layout.
- *
- * @param[in]	pipelineLayout	Pipeline layout creates with this manager
- */
+
 void PipelineManager::destroyPipelineLayout(vk::PipelineLayout pipelineLayout) {
 	if (pipelineLayouts.erase(pipelineLayout) == 1) {
 		logicalDevice.destroyPipelineLayout(pipelineLayout, vulkanAllocator);

@@ -1,5 +1,6 @@
 #ifndef ove_allocator_hpp
 #define ove_allocator_hpp
+#include <mutex>
 #include <vector>
 #include <set>
 
@@ -28,12 +29,39 @@ namespace internal {
 	/**
 	 * @brief All required information for an allocation.
 	 */
-	struct Allocation {
+	class Allocation {
+	private:
+		bool dedicatedAllocation = false;
 		vk::DeviceMemory memory = VK_NULL_HANDLE;
-		vk::DeviceSize offset = 0;
+		vk::DeviceSize size = 0, offset = 0;
+		void *ptr = nullptr;
+	
+	public:
+		constexpr Allocation(
+			bool dedicatedAllocation,
+			vk::DeviceMemory memory,
+			vk::DeviceSize size,
+			vk::DeviceSize offset,
+			void *ptr
+		) : dedicatedAllocation(dedicatedAllocation), memory(memory), size(size), offset(offset), ptr(ptr) {}
+
+		constexpr Allocation(void) {}
+
+		const Allocation &getAllocation(void) const {
+			return *this;
+		}
 
 		bool successful(void) const {return memory != VK_NULL_HANDLE;}
+
+		bool isDedicatedAllocation(void) const {return dedicatedAllocation;}
+		vk::DeviceMemory getMemory(void) const {return memory;}
+		vk::DeviceSize getSize(void) const {return size;}
+		vk::DeviceSize getMemoryOffset(void) const {return offset;}
+		bool isMapped(void) const {return ptr != nullptr;}
+		void *getMappedPointer(void) const {return ptr;}
 	};
+
+	static constexpr Allocation failedPoolAllocationResult{false, VK_NULL_HANDLE, 0, 0, nullptr};
 
 	/**
 	 * @brief Singular memory pool, uses a implicit list allocator.
@@ -45,6 +73,7 @@ namespace internal {
 		vk::MemoryPropertyFlags memoryFlags;
 		vk::DeviceMemory memory = VK_NULL_HANDLE;
 		Chunk *pHead = nullptr;
+		void *ptr = nullptr;
 
 		/**
 		 * @brief Destructs a pool, separate function because of the requirement of a move assignment.
@@ -77,9 +106,11 @@ namespace internal {
 			this->memoryFlags = other.memoryFlags;
 			this->memory = other.memory;
 			this->pHead = other.pHead;
+			this->ptr = other.ptr;
 
 			other.memory = nullptr;
 			other.pHead = nullptr;
+			other.ptr = nullptr;
 		}
 
 		// Move assignment
@@ -94,9 +125,11 @@ namespace internal {
 			this->memoryFlags = other.memoryFlags;
 			this->memory = other.memory;
 			this->pHead = other.pHead;
+			this->ptr = other.ptr;
 
 			other.memory = nullptr;
 			other.pHead = nullptr;
+			other.ptr = nullptr;
 
 			return *this;
 		}
@@ -147,18 +180,36 @@ namespace internal {
 }
 
 
-struct Buffer {
-	bool isDedicatedAllocation;
+class Buffer : public internal::Allocation {
+private:
 	vk::Buffer buffer = VK_NULL_HANDLE;
-	internal::Allocation allocation;
+
+public:
+	constexpr Buffer(vk::Buffer buffer, internal::Allocation allocation) : internal::Allocation(allocation), buffer(buffer) {}
+
+	constexpr Buffer(void) {}
+
+	vk::Buffer getBuffer(void) const {return buffer;}
 };
 
-struct Texture {
-	bool isDedicatedAllocation;
+class Texture : public internal::Allocation {
+private:
 	vk::Image image = VK_NULL_HANDLE;
-	internal::Allocation allocation;
+	vk::ImageView view = VK_NULL_HANDLE;
+
+public:
+	constexpr Texture(vk::Image image, vk::ImageView view, internal::Allocation allocation) : internal::Allocation(allocation), image(image), view(view) {}
+
+	constexpr Texture(void) {}
+
+	vk::Image getImage(void) const {return image;}
+
+	vk::ImageView getView(void) const {return view;}
 };
 
+/**
+ * @brief Contains many Pools. Is thread safe by a mutex
+ */
 class Allocator {
 	private:
 	const vk::DeviceSize poolSize;
@@ -168,7 +219,10 @@ class Allocator {
 	std::vector<internal::Pool> memoryPools;
 	std::set<vk::Buffer> buffers;
 	std::set<vk::Image> images;
+	std::set<vk::ImageView> views;
 	std::set<vk::DeviceMemory> dedicatedAllocations;
+
+	std::mutex mtx;
 
 	/**
 	 * @brief If more than 'maximumAllowedEmptyPools' empty pools exist, then one pool is destroyed.
@@ -256,6 +310,8 @@ class Allocator {
 		vk::SampleCountFlagBits samples,
 		vk::ImageTiling imageTiling,
 		vk::ImageUsageFlags imageUsage,
+
+		vk::ImageAspectFlags imageViewAspectFlags,
 
 		vk::MemoryPropertyFlags memoryFlags,
 		bool forceDedicatedAllocation = false

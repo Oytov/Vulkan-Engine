@@ -1,21 +1,16 @@
 #include "ove/commandBuffer.hpp"
+#include "ove/common.hpp"
+#include "ove/device.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 
-// Todo: cross compiler support
-#define OVE_ALLOCA(x) alloca(x)
+// #include "OytovSimpleLogging.hpp"
+
+#define logicalDevice (global::pDevice->getLogicalDevice())
 
 namespace ove
 {
-
-/**
- * @brief Binds vertex buffers to a command buffer using ove::Buffers.
- *
- * @param[in]	firstBinding		Index of the first vertex input binding to be updated (within the command buffer)
- * @param[in]	bindingCount		Number of vertex buffers being bound
- * @param[in]	pVertexBuffers		Pointer to buffers as an ove::Buffer array
- * @param[in]	pOffsets			Pointer to an array of offsets within each buffer
- */
 void CommandBuffer::bindVertexBuffers(
 	uint32_t firstBinding,
 	uint32_t bindingCount,
@@ -24,12 +19,54 @@ void CommandBuffer::bindVertexBuffers(
 ) {
 	vk::Buffer *buffers = static_cast<vk::Buffer*>(OVE_ALLOCA( sizeof(vk::Buffer) * bindingCount ));
 	for (size_t i = 0; i < bindingCount; i++) {
-		buffers[i] = pVertexBuffers[i].buffer;
+		buffers[i] = pVertexBuffers[i].getBuffer();
 	}
 
 	buffer.bindVertexBuffers(firstBinding, bindingCount, buffers, pOffsets);
 }
 
+
+void uploadToBuffer(
+	vk::CommandBuffer commandBuffer,		// from a resettable pool, from the transfer queue family
+	vk::Fence fence,
+	const Buffer& dest,
+	const Buffer& staging,
+	const void *pSrc,
+	size_t srcSize,
+	bool isStagingMemoryCoherent
+) {
+	size_t totalSize = std::min(srcSize, dest.getSize());
+	size_t stagingSize = staging.getSize();
+
+	for (size_t i = 0; i < totalSize; i += stagingSize) {
+		// Copy data to staging buffer in CPU memory
+		size_t copySize = std::min(stagingSize, srcSize - i);
+		std::memcpy(staging.getMappedPointer(), static_cast<const char*>(pSrc) + i, copySize);
+		if (!isStagingMemoryCoherent) {
+			logicalDevice.flushMappedMemoryRanges(vk::MappedMemoryRange{staging.getMemory(), 0, copySize});
+		}
+
+		// Record commands to copy data from the staging buffer to the destination buffer
+		commandBuffer.begin(vk::CommandBufferBeginInfo{});
+		commandBuffer.copyBuffer(staging.getBuffer(), dest.getBuffer(), vk::BufferCopy{0, i, copySize});
+		commandBuffer.end();
+
+		// Submit commands and wait
+		vk::SubmitInfo submitInfo {
+			0, nullptr, nullptr,
+			1, &commandBuffer,
+			0, nullptr
+		};
+		global::pDevice->transferQueue.submit(submitInfo, fence);
+		if (logicalDevice.waitForFences(fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
+			throw std::runtime_error("Failed wait for transfer complete fence");
+		}
+
+		logicalDevice.resetFences(fence);
+		commandBuffer.reset();
+	}
 }
 
-#undef OVE_ALLOCA
+}
+
+#undef logicalDevice

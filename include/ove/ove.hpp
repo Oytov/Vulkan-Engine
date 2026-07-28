@@ -3,6 +3,7 @@
 
 #include "common.hpp"
 #include "allocator.hpp"
+#include "camera.hpp"
 #include "commandBuffer.hpp"
 #include "device.hpp"
 #include "instance.hpp"

@@ -35,7 +35,7 @@ class GLFWContext {
 	GLFWContext(const GLFWContext&) = delete;
 	GLFWContext& operator=(const GLFWContext&) = delete;
 
-	bool onMainThread(void) {return std::this_thread::get_id() == mainThreadID;}
+	bool onMainThread(void) noexcept {return std::this_thread::get_id() == mainThreadID;}
 };
 
 /**
@@ -105,7 +105,7 @@ class Window {
 	void pollEvents(void) const;		// TODO: remove this
 };
 
-namespace Global
+namespace global
 {
 extern GLFWContext *pGlfwContext;
 }

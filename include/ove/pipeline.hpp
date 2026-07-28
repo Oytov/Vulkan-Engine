@@ -44,7 +44,7 @@ class ShaderModule {
 	/**
  	 * @brief Type conversion to vk::ShaderModule.
  	 */
-	operator vk::ShaderModule() const {return shaderModule;}
+	operator vk::ShaderModule() const noexcept {return shaderModule;}
 };
 
 class PipelineManager {

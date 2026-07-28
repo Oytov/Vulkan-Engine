@@ -33,6 +33,16 @@ class CommandBuffer {
 	);
 };
 
+void uploadToBuffer(
+	vk::CommandBuffer commandBuffer,		// from a resettable pool, from the transfer queue family
+	vk::Fence fence,
+	const Buffer& dest, 
+	const Buffer& staging,
+	const void *pSrc,
+	size_t srcSize,
+	bool isStagingMemoryCoherent = true
+);
+
 }
 
 #endif // ove_commandBuffer_hpp
