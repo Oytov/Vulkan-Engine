@@ -1,5 +1,4 @@
 *.exe
 count-lines.bat
-c_file_hashes.json
 *.spv
 build/

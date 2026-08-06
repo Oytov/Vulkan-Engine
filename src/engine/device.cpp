@@ -1,8 +1,13 @@
 #include "ove/device.hpp"
-#include "ove/common.hpp"
 #include "ove/window.hpp"
 #include "ove/instance.hpp"
 #include "ove/swapchain.hpp"
+
+#include "OytovSimpleLogging.hpp"
+
+#define OVE_DONT_DEFINE_LOGICAL_DEVICE_HELPER_MACRO
+#include "ove/internal/internal.hpp"
+#undef  OVE_DONT_DEFINE_LOGICAL_DEVICE_HELPER_MACRO
 
 #include <cstring>
 #include <iostream>
@@ -125,10 +130,8 @@ static bool chooseQueueFamilies(
 
 		if (isGraphics && graphicsQueueFamily == UINT32_MAX) {
 			graphicsQueueFamily = i;
-
-			if (presentSupported) {
-				presentQueueFamily = i;
-			}
+			if (presentSupported) presentQueueFamily = i;
+			break;
 		}
 
 		if (presentSupported && presentQueueFamily == UINT32_MAX) {
@@ -156,10 +159,10 @@ static bool chooseQueueFamilies(
  * Used to choose the most suitable device.
  */
 struct DeviceComparison {
-	vk::PhysicalDevice device;								///< Vulkan physical device handle
-	std::vector<const char*> supportedOptionalExtensions;	///< Vector of all the supported optional-extensions
-	internal::SwapchainDetails swapchainDetails;						///< Supported swapchain details
-	uint32_t graphicsFamily, presentFamily, transferFamily;	///< Queue families
+	vk::PhysicalDevice device;									///< Vulkan physical device handle
+	std::vector<const char*> supportedOptionalExtensions;		///< Vector of all the supported optional-extensions
+	internal::SwapchainDetails swapchainDetails;				///< Supported swapchain details
+	uint32_t graphicsFamily, presentFamily, transferFamily;		///< Queue families
 };
 
 /**
@@ -178,6 +181,9 @@ static DeviceComparison choosePhysicalDevice(const std::vector<DeviceComparison>
 		vk::PhysicalDeviceProperties properties = i.device.getProperties();
 
 		if (properties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu) {
+			oslVerbose << "Chosen GPU: " << properties.deviceName.data();
+			oslVerbose << "framebufferColorSampleCounts: " << static_cast<uint32_t>(properties.limits.framebufferColorSampleCounts);
+			oslVerbose << "framebufferDepthSampleCounts: " << static_cast<uint32_t>(properties.limits.framebufferDepthSampleCounts);
 			return i;
 		}
 	}
@@ -372,23 +378,8 @@ Device::Device(
 
 
 Device::~Device() {
-	for (const auto &fence : fences) {
-		logicalDevice.destroyFence(fence, vulkanAllocator);
-	}
-
 	global::pDevice = nullptr;
 	logicalDevice.destroy(vulkanAllocator);
-}
-
-vk::Fence Device::createFence(vk::FenceCreateFlags flags) {
-	vk::Fence fence = logicalDevice.createFence({flags}, vulkanAllocator);
-	fences.insert(fence);
-	return fence;
-}
-
-void Device::destroyFence(vk::Fence fence) {
-	fences.erase(fence);
-	logicalDevice.destroyFence(fence);
 }
 
 vk::SharingMode Device::getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCount, const uint32_t **ppQueueFamilyIndices) const {

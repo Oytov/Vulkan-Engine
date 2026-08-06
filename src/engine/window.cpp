@@ -1,11 +1,10 @@
-#include "ove/common.hpp"
 #include "ove/window.hpp"
 #include "ove/instance.hpp"
+#include "ove/internal/internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 
 #include <thread>
-#include <iostream>
 #include <stdexcept>
 
 #include <vulkan/vulkan.hpp>
@@ -23,7 +22,7 @@ GLFWContext *pGlfwContext = nullptr;
 }
 
 static void GLFWErrorCallback(int error_code, const char *description) {
-	std::cerr << "GLFW error, code: " << error_code << ", description: " << description << std::endl;
+	oslError << "GLFW error, code: " << error_code << ", description: " << description;
 }
 
 
@@ -80,16 +79,6 @@ Window::~Window() {
 }
 
 
-GLFWwindow *Window::getWindow(void) const {
-	return window;
-}
-
-
-vk::SurfaceKHR Window::getSurface(void) const {
-	return surface;
-}
-
-
 vk::Extent2D Window::getFramebufferExtent(void) const {
 	int width, height;
 	glfwGetFramebufferSize(window, &width, &height);
@@ -106,10 +95,9 @@ void Window::waitUntilRestored(bool pollEvents) const {
 	vk::Extent2D extent = getFramebufferExtent();
 
 	while (extent.width == 0 || extent.height == 0) {
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		if (pollEvents) glfwPollEvents();
+		if (pollEvents) glfwWaitEvents();
 		extent = getFramebufferExtent();
-	} 
+	}
 }
 
 void Window::pollEvents(void) const {

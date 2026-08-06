@@ -1,12 +1,9 @@
 #include "ove/pipeline.hpp"
-#include "ove/device.hpp"
-#include "ove/common.hpp"
+#include "ove/internal/internal.hpp"
 
 #include <fstream>
 
 #include <vulkan/vulkan.hpp>
-
-#define logicalDevice (global::pDevice->getLogicalDevice())
 
 namespace ove
 {
@@ -132,8 +129,8 @@ vk::Pipeline PipelineManager::createPipeline(
 
 	vk::PipelineMultisampleStateCreateInfo multisampleState {
 		{},
-		vk::SampleCountFlagBits::e1,
-		vk::False, 1.0f, nullptr,
+		vk::SampleCountFlagBits::e4,
+		vk::False, 0.0f, nullptr,
 		vk::False,
 		vk::False
 	};
@@ -195,7 +192,7 @@ vk::Pipeline PipelineManager::createPipeline(
 		&renderingInfo
 	};
 
-	vk::Pipeline pipeline = global::pDevice->getLogicalDevice().createGraphicsPipeline(pipelineCache, createInfo, vulkanAllocator).value;	//todo return value check
+	vk::Pipeline pipeline = logicalDevice.createGraphicsPipeline(pipelineCache, createInfo, vulkanAllocator).value;	//todo return value check
 	pipelines.insert(pipeline);
 
 	return pipeline;
@@ -235,5 +232,3 @@ void PipelineManager::destroyPipelineLayout(vk::PipelineLayout pipelineLayout) {
 }
 
 }
-
-#undef logicalDevice

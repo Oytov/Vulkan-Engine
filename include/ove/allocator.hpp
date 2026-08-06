@@ -6,9 +6,7 @@
 
 #include <vulkan/vulkan.hpp>
 
-#ifndef OVE_DEFAULT_POOL_SIZE
 #define OVE_DEFAULT_POOL_SIZE (256 * 1024 * 1024)
-#endif // OVE_DEFAULT_POOL_SIZE
 
 namespace ove
 {
@@ -47,12 +45,8 @@ namespace internal {
 
 		constexpr Allocation(void) {}
 
-		const Allocation &getAllocation(void) const {
-			return *this;
-		}
-
+		const Allocation &getAllocation(void) const { return *this; }
 		bool successful(void) const {return memory != VK_NULL_HANDLE;}
-
 		bool isDedicatedAllocation(void) const {return dedicatedAllocation;}
 		vk::DeviceMemory getMemory(void) const {return memory;}
 		vk::DeviceSize getSize(void) const {return size;}
@@ -211,7 +205,7 @@ public:
  * @brief Contains many Pools. Is thread safe by a mutex
  */
 class Allocator {
-	private:
+private:
 	const vk::DeviceSize poolSize;
 	const vk::DeviceSize dedicatedAllocationThreshold;
 	const size_t maximumAllowedEmptyPools;
@@ -248,7 +242,7 @@ class Allocator {
 		vk::MemoryPropertyFlags memoryPropertyFlags
 	);
 
-	public:
+public:
 	/**
 	 * @brief Allocator constructor.
 	 *

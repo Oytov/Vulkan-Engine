@@ -12,13 +12,13 @@ namespace ove
  * Wrapper that tracks an instance and a debug messenger
  */
 class Instance {
-	private:
+private:
 	vk::Instance instance;
 	vk::DebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
 
 	bool validationLayersEnabled;
 
-	public:
+public:
 	/**
 	 * @brief Constructs an ove::Instance.
 	 *

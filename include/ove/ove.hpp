@@ -1,13 +1,13 @@
 #ifndef ove_hpp
 #define ove_hpp
 
-#include "common.hpp"
 #include "allocator.hpp"
 #include "camera.hpp"
-#include "commandBuffer.hpp"
+#include "executionObjects.hpp"
 #include "device.hpp"
 #include "instance.hpp"
 #include "pipeline.hpp"
+#include "frameResources.hpp"
 #include "swapchain.hpp"
 #include "window.hpp"
 

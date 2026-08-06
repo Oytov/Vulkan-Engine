@@ -2,7 +2,7 @@
 #include <vulkan/vulkan.hpp>
 
 #include "ove/instance.hpp"
-#include "ove/common.hpp"
+#include "ove/internal/internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 
@@ -104,9 +104,9 @@ Instance::Instance(bool validationLayersEnabled) : validationLayersEnabled(valid
 	};
 
 	vk::InstanceCreateFlags instanceFlags = {};
-	#ifdef __APPLE__
-		instanceFlags |= vk::InstanceCreateFlagBits::eEnumeratePortabilityKHR;
-	#endif
+#ifdef __APPLE__
+	instanceFlags |= vk::InstanceCreateFlagBits::eEnumeratePortabilityKHR;
+#endif
 
 	vk::InstanceCreateInfo createInfo {
 		instanceFlags,

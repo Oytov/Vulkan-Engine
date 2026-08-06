@@ -1,13 +1,10 @@
 #include "ove/allocator.hpp"
 #include "ove/device.hpp"
-#include "ove/common.hpp"
+#include "ove/internal/internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 
 #include <vulkan/vulkan.hpp>
-
-
-#define logicalDevice (global::pDevice->getLogicalDevice())
 
 namespace ove
 {
@@ -490,5 +487,3 @@ void Allocator::freeTexture(Texture &texture) {
 }
 
 }
-
-#undef logicalDevice

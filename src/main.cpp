@@ -31,7 +31,7 @@ int main() {
 	ove::Device device(window, 3, vk::PresentModeKHR::eFifo);
 	ove::Allocator allocator;
 	ove::Swapchain swapchain(window, 3, 2, vk::PresentModeKHR::eFifo, allocator);
-	ove::InFlightResources &ifr = swapchain.getInflightResourceHandler();
+	ove::FrameResourceManager &ifr = swapchain.getInflightResourceHandler();
 
 	glfwSetKeyCallback(window.getWindow(), key_callback);
 
@@ -133,20 +133,10 @@ int main() {
 		vk::MemoryPropertyFlagBits::eDeviceLocal
 	);
 
+	ove::CommandPool cmdPool(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, ove::QueueFamily::transfer);
+	vk::CommandBuffer cmdBuff = cmdPool.allocateCommandBuffer();
 
-	vk::CommandPool cmdPool = device.getLogicalDevice().createCommandPool(
-		{vk::CommandPoolCreateFlagBits::eResetCommandBuffer, device.transferQueueFamily},
-		ove::vulkanAllocator
-	);
-
-	vk::CommandBufferAllocateInfo allocInfo {cmdPool, vk::CommandBufferLevel::ePrimary, 1};
-	vk::CommandBuffer cmdBuff;
-	if (device.getLogicalDevice().allocateCommandBuffers(&allocInfo, &cmdBuff) != vk::Result::eSuccess) {
-		throw std::runtime_error("Faild to allocate command buffer");
-	}
-
-	vk::Fence fence = device.createFence();
-
+	ove::Fence fence;
 	ove::uploadToBuffer(
 		cmdBuff,
 		fence,
@@ -164,9 +154,6 @@ int main() {
 		indices.data(),
 		sizeof(uint32_t) * indicesCount
 	);
-
-	device.getLogicalDevice().destroyCommandPool(cmdPool, ove::vulkanAllocator);
-	device.destroyFence(fence);
 	}
 
 	oslDebug << "vertCount: " << vertCount << "; indicesCount: " << indicesCount;
@@ -184,24 +171,12 @@ int main() {
 
 		{// Event Handling
 		glm::vec3 movement = {0.0f, 0.0f, 0.0f};
-		if (glfwGetKey(window.getWindow(), GLFW_KEY_W)) {
-			movement.x += SPEED;
-		}
-		if (glfwGetKey(window.getWindow(), GLFW_KEY_S)) {
-			movement.x -= SPEED;
-		}
-		if (glfwGetKey(window.getWindow(), GLFW_KEY_D)) {
-			movement.y += SPEED;
-		}
-		if (glfwGetKey(window.getWindow(), GLFW_KEY_A)) {
-			movement.y -= SPEED;
-		}
-		if (glfwGetKey(window.getWindow(), GLFW_KEY_SPACE)) {
-			movement.z += SPEED;
-		}
-		if (glfwGetKey(window.getWindow(), GLFW_KEY_LEFT_SHIFT)) {
-			movement.z -= SPEED;
-		}
+		if (glfwGetKey(window.getWindow(), GLFW_KEY_W)) 		 movement.x += SPEED;
+		if (glfwGetKey(window.getWindow(), GLFW_KEY_S)) 		 movement.x -= SPEED;
+		if (glfwGetKey(window.getWindow(), GLFW_KEY_D)) 		 movement.y += SPEED;
+		if (glfwGetKey(window.getWindow(), GLFW_KEY_A)) 		 movement.y -= SPEED;
+		if (glfwGetKey(window.getWindow(), GLFW_KEY_SPACE)) 	 movement.z += SPEED;
+		if (glfwGetKey(window.getWindow(), GLFW_KEY_LEFT_SHIFT)) movement.z -= SPEED;
 		camera.moveFreecam(movement.x, movement.y, movement.z);
 
 		if (glfwGetKey(window.getWindow(), GLFW_KEY_UP)) {
@@ -232,14 +207,13 @@ int main() {
 
 		// Rendering
 		swapchain.beginRendering();
-		vk::CommandBuffer commandBuffer = ifr.getCommandBuffer();
-		ove::CommandBuffer ove_commandBuffer = commandBuffer;
+		ove::CommandBuffer commandBuffer = ifr.getCommandBuffer();
 
-		commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
+		commandBuffer->bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
 		vk::DeviceSize offsets[1] = {0};
-		ove_commandBuffer.bindVertexBuffers(0, 1, &vertBuff, offsets);
-		commandBuffer.bindIndexBuffer(indBuff.getBuffer(), 0, vk::IndexType::eUint32);
-		commandBuffer.pushConstants(layout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
+		commandBuffer.bindVertexBuffers(0, 1, &vertBuff, offsets);
+		commandBuffer->bindIndexBuffer(indBuff.getBuffer(), 0, vk::IndexType::eUint32);
+		commandBuffer->pushConstants(layout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
 		struct {
 			glm::vec3 sun;
 			float pad0;
@@ -248,8 +222,8 @@ int main() {
 		} tmp;
 		tmp.sun = sun;
 		tmp.camPos = camera.pos;
-		commandBuffer.pushConstants(layout, vk::ShaderStageFlagBits::eFragment, 64, sizeof(tmp), &tmp);
-		commandBuffer.drawIndexed(indicesCount, 1, 0, 0, 0);
+		commandBuffer->pushConstants(layout, vk::ShaderStageFlagBits::eFragment, 64, sizeof(tmp), &tmp);
+		commandBuffer->drawIndexed(indicesCount, 1, 0, 0, 0);
 
 		swapchain.endRendering();
 	}

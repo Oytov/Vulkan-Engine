@@ -65,7 +65,7 @@ class Window {
 	 */
 	~Window();
 
-	// Delete some operators for RAII
+	// Delete copy operators for RAII
 	Window(const Window&) = delete;
 	Window& operator=(const Window&) = delete;
 
@@ -74,14 +74,14 @@ class Window {
 	 *
 	 * @return GLFWwindow* handle.
 	 */
-	GLFWwindow *getWindow(void) const;
+	GLFWwindow *getWindow(void) const { return window; }
 
 	/**
 	 * @brief Returns the associated vulkan surface handle.
 	 *
 	 * @return vk::SurfaceKHR handle.
 	 */
-	vk::SurfaceKHR getSurface(void) const;
+	vk::SurfaceKHR getSurface(void) const { return surface; }
 
 	/**
 	 * @brief Returns the size of the window.

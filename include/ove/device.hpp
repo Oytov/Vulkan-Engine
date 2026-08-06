@@ -1,8 +1,5 @@
 #ifndef ove_device_hpp
 #define ove_device_hpp
-
-#include <set>
-
 #include "ove/window.hpp"
 
 #include <vulkan/vulkan.hpp>
@@ -16,15 +13,13 @@ namespace ove
  * Wrapper that tracks a logical device, its queues, and its corresponding physical device.
  */
 class Device {
-	private:
+private:
 	vk::Device			logicalDevice;
 	vk::PhysicalDevice	physicalDevice;
 
-	std::set<vk::Fence> fences;
-
 	uint32_t queueFamilyIndicesGPUResource[2];
 
-	public:
+public:
 	uint32_t graphicsQueueFamily, presentQueueFamily, transferQueueFamily;
 	vk::Queue graphicsQueue, presentQueue, transferQueue;
 
@@ -49,24 +44,6 @@ class Device {
 	// Delete copy operators for RAII
 	Device(const Device&) = delete;
 	Device& operator=(const Device&) = delete;
-
-	// Write some better category here idk
-
-	/**
-	 * @brief Creates a fence.
-	 *
-	 * @param[in]	flags	Creation flags
-	 *
-	 * @return vk::Fence handle.
-	 */
-	vk::Fence createFence(vk::FenceCreateFlags flags = {});
-
-	/**
-	 * @brief Destroys a fence.
-	 *
-	 * @param[in]	fence	The fence to destroy
-	 */
-	void destroyFence(vk::Fence fence);
 
 	// Getters
 

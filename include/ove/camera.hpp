@@ -6,6 +6,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+// Todo complete rewrite basically
+
 namespace ove
 {
 //

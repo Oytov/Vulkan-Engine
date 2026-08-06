@@ -1,12 +1,8 @@
-#include "ove/common.hpp"
 #include "ove/swapchain.hpp"
 #include "ove/device.hpp"
+#include "ove/internal/internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
-
-#include <iostream>
-
-#define logicalDevice (global::pDevice->getLogicalDevice())
 
 namespace ove
 {
@@ -42,6 +38,10 @@ bool chooseSwapchainDetails(
 	bool found = false;
 	for (auto &i : surfaceFormats) {
 		// oslDebug << "Surface format: " << static_cast<int>(i.format);
+		if (i.format == vk::Format::eR8G8B8A8Srgb && i.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
+			oslDebug << "Found an RGB format";
+		}
+
 		if (i.format == vk::Format::eB8G8R8A8Srgb && i.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
 			pSwapchainDetails->format = i;
 			found = true;
@@ -95,172 +95,6 @@ bool chooseSwapchainDetails(
 
 	return true;
 }
-}
-
-void InFlightResources::waitUntilIdle(void) const {
-	vk::Fence *fences = static_cast<vk::Fence*>(OVE_ALLOCA(sizeof(vk::Fence) * maxFramesInFlight));
-	for (size_t i = 0; i < maxFramesInFlight; i++) {
-		fences[i] = frameResources[i].inFlight;
-	}
-
-	if (logicalDevice.waitForFences(maxFramesInFlight, fences, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
-		throw std::runtime_error("Failed to wait for fences");
-	}
-}
-
-Texture InFlightResources::createDepthBuffer(vk::CommandBuffer command, vk::Fence fence) {
-	Texture depthBuffer = allocator.allocateTexture(
-		vk::ImageType::e2D,
-		vk::Format::eD32Sfloat,
-		{maxRenderTargetSize.width, maxRenderTargetSize.height, 1},
-		vk::SampleCountFlagBits::e1,
-		vk::ImageTiling::eOptimal,
-		vk::ImageUsageFlagBits::eDepthStencilAttachment,
-		vk::ImageAspectFlagBits::eDepth,
-		vk::MemoryPropertyFlagBits::eDeviceLocal
-	);
-
-	command.begin(vk::CommandBufferBeginInfo{});
-
-	vk::ImageMemoryBarrier barrier {
-		{}, vk::AccessFlagBits::eDepthStencilAttachmentWrite | vk::AccessFlagBits::eDepthStencilAttachmentRead,
-		vk::ImageLayout::eUndefined, vk::ImageLayout::eDepthAttachmentOptimal,
-		VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-		depthBuffer.getImage(),
-		{
-			vk::ImageAspectFlagBits::eDepth,
-			0, 1,
-			0, 1
-		}
-	};
-
-	command.pipelineBarrier(
-		vk::PipelineStageFlagBits::eTopOfPipe,
-		vk::PipelineStageFlagBits::eEarlyFragmentTests,
-		{},
-		0, nullptr,
-		0, nullptr,
-		1, &barrier
-	);
-
-	command.end();
-
-	logicalDevice.resetFences(fence);
-
-	global::pDevice->graphicsQueue.submit(
-		vk::SubmitInfo{
-			0, nullptr, nullptr,
-			1, &command,
-			0, nullptr
-		},
-		fence
-	);
-
-	if (logicalDevice.waitForFences(fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
-		throw std::runtime_error("Failed to wait for fence");
-	}
-
-	command.reset();
-
-	return depthBuffer;
-}
-
-InFlightResources::InFlightResources(
-	Allocator &allocator,
-	uint32_t numFramesInFlight,
-	uint32_t graphicsQueueFamily,
-	vk::Extent2D renderTargetSize
-) : allocator(allocator), maxFramesInFlight(numFramesInFlight), maxRenderTargetSize(renderTargetSize), renderTargetSize(renderTargetSize) {
-	// Create command pool
-	commandPool = logicalDevice.createCommandPool(
-		{
-			vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
-			graphicsQueueFamily
-		},
-		vulkanAllocator
-	);
-
-	// Create per frame resources
-	frameResources.resize(maxFramesInFlight);
-
-	vk::SemaphoreCreateInfo semaphoreCreateInfo{};
-	vk::FenceCreateInfo fenceCreateInfo{vk::FenceCreateFlagBits::eSignaled};
-	vk::CommandBufferAllocateInfo allocateInfo{commandPool, vk::CommandBufferLevel::ePrimary, 1};
-
-	for (auto &frame : frameResources) {
-		frame.acquire  = logicalDevice.createSemaphore(semaphoreCreateInfo, vulkanAllocator);
-		frame.inFlight = logicalDevice.createFence(fenceCreateInfo, vulkanAllocator);
-		
-		if (logicalDevice.allocateCommandBuffers(&allocateInfo, &frame.commandBuffer) != vk::Result::eSuccess) {
-			throw std::runtime_error("Command buffer allocation failed");
-		}
-
-		frame.depthBuffer = createDepthBuffer(frame.commandBuffer, frame.inFlight);
-	}
-}
-
-
-InFlightResources::~InFlightResources() {
-	logicalDevice.destroyCommandPool(commandPool, vulkanAllocator);
-	for (auto &frame : frameResources) {
-		logicalDevice.destroySemaphore(frame.acquire, vulkanAllocator);
-		logicalDevice.destroyFence(frame.inFlight, vulkanAllocator);
-	}
-}
-
-
-void InFlightResources::changeNumFramesInFlight(uint32_t numFramesInFlight) {
-	waitUntilIdle();
-
-	maxFramesInFlight = numFramesInFlight;
-	currentFrameIndex = 0;
-
-	// Need less resources
-	while (frameResources.size() > maxFramesInFlight) {
-		auto &frame = frameResources.back();
-
-		logicalDevice.destroySemaphore(frame.acquire);
-		logicalDevice.destroyFence(frame.inFlight);
-		logicalDevice.freeCommandBuffers(commandPool, 1, &frame.commandBuffer);
-		allocator.freeTexture(frame.depthBuffer);
-
-		// TODO: remove an actual depth texture
-
-		frameResources.pop_back();
-	}
-
-	// Need more resources
-	while (frameResources.size() < maxFramesInFlight) {
-		vk::SemaphoreCreateInfo semaphoreCreateInfo{};
-		vk::FenceCreateInfo fenceCreateInfo{vk::FenceCreateFlagBits::eSignaled};
-		vk::CommandBufferAllocateInfo allocateInfo{commandPool, vk::CommandBufferLevel::ePrimary, 1};
-
-		vk::Semaphore tempSemaphore = logicalDevice.createSemaphore(semaphoreCreateInfo, vulkanAllocator);
-		vk::Fence tempFence = logicalDevice.createFence(fenceCreateInfo, vulkanAllocator);
-		vk::CommandBuffer tempCommandBuffer;
-		if (logicalDevice.allocateCommandBuffers(&allocateInfo, &tempCommandBuffer) != vk::Result::eSuccess) {
-			throw std::runtime_error("Command buffer allocation failed");
-		}
-		Texture tempDepthBuffer = createDepthBuffer(tempCommandBuffer, tempFence);
-
-		frameResources.push_back({tempSemaphore, tempFence, tempCommandBuffer, tempDepthBuffer});		// TODO: add an actual depth texture
-	}
-}
-
-void InFlightResources::changeRenderTargetSize(vk::Extent2D newSize) {
-	renderTargetSize = newSize;
-
-	if (renderTargetSize.width > maxRenderTargetSize.width || renderTargetSize.height > maxRenderTargetSize.height) {
-		maxRenderTargetSize = renderTargetSize;
-
-		oslDebug << "Resizing depth buffers to " << maxRenderTargetSize.width << ", " << maxRenderTargetSize.height;
-
-		waitUntilIdle();
-		for (auto &frame : frameResources) {
-			allocator.freeTexture(frame.depthBuffer);
-			frame.depthBuffer = createDepthBuffer(frame.commandBuffer, frame.inFlight);
-		}
-	}
 }
 
 
@@ -345,7 +179,7 @@ Swapchain::Swapchain(
 	uint32_t numFramesInFlight,
 	vk::PresentModeKHR preferredPresentMode,
 	Allocator &allocator
-) : window(window), inFlightResources(allocator, numFramesInFlight, global::pDevice->graphicsQueueFamily, window.getFramebufferExtent()) {
+) : window(window), inFlightResources(allocator, numFramesInFlight, window.getFramebufferExtent()) {
 	_createSwapchain(numSwapchainImages, preferredPresentMode, VK_NULL_HANDLE);
 	oslInfo << "Swapchain created";
 }
@@ -384,16 +218,24 @@ void Swapchain::recreate(
 	logicalDevice.destroySwapchainKHR(oldSwapchain, vulkanAllocator);
 
 	inFlightResources.changeRenderTargetSize(window.getFramebufferExtent());
+
+	// auto t = window.getFramebufferExtent();
+	// oslDebug << "Swapchain details: " << details.extent.width << ", " << details.extent.height;
+	// oslDebug << "Framebuffer: " << t.width << ", " << t.height;
 }
 
 
 void Swapchain::beginRendering(void) {
-	vk::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
+	// Minimising causing viewport set to size (0, 0). This started happening randomly one day, some bs happening here TODO
+	// window.waitUntilRestored(global::pGlfwContext->onMainThread());
+
+	ove::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
 
 	{// Acquire frame resources and swapchain image
 	if (logicalDevice.waitForFences(inFlightResources.getInFlightFence(), vk::True, UINT64_MAX) != vk::Result::eSuccess) {
 		throw std::runtime_error("Acquiring frame fence failed");
 	}
+	logicalDevice.resetFences(inFlightResources.getInFlightFence());
 
 	vk::Result res;
 	while ( (res = logicalDevice.acquireNextImageKHR(
@@ -412,10 +254,8 @@ void Swapchain::beginRendering(void) {
 		}
 	}
 
-	logicalDevice.resetFences(inFlightResources.getInFlightFence());
-
-	commandBuffer.reset();
-	commandBuffer.begin(vk::CommandBufferBeginInfo{});
+	commandBuffer->reset();
+	commandBuffer->begin(vk::CommandBufferBeginInfo{});
 	}
 
 	{// Image layout transition
@@ -433,7 +273,7 @@ void Swapchain::beginRendering(void) {
 		}
 	};
 
-	commandBuffer.pipelineBarrier(
+	commandBuffer->pipelineBarrier(
 		vk::PipelineStageFlagBits::eTopOfPipe,
 		vk::PipelineStageFlagBits::eColorAttachmentOutput,
 		{},
@@ -443,63 +283,22 @@ void Swapchain::beginRendering(void) {
 	);
 	}
 
-	{// Begin dynamic rendering
-	vk::ImageView swapchainImageView = views[swapchainImageIndex];
-
-	vk::RenderingAttachmentInfo colorAttachment {
-		swapchainImageView,
-		vk::ImageLayout::eColorAttachmentOptimal,
-		{}, {}, {},
-		vk::AttachmentLoadOp::eClear,
-		vk::AttachmentStoreOp::eStore,
-		{{0.0f, 0.0f, 0.0f, 1.0f}}
-	};
-
-	vk::RenderingAttachmentInfo depthAttachment {
+	commandBuffer.beginBasicRendering(
+		details.extent,
+		inFlightResources.getCurrentFrameResources().renderTarget.getView(),
 		inFlightResources.getDepthBuffer().getView(),
-		vk::ImageLayout::eDepthAttachmentOptimal,
-		{}, {}, {},
-		vk::AttachmentLoadOp::eClear,
-		vk::AttachmentStoreOp::eDontCare,
-		{vk::ClearDepthStencilValue(0.0f)}		// Todo
-	};
+		views[swapchainImageIndex]
+	);
 
-	vk::RenderingInfo renderingInfo{
-		{},
-		{{0, 0}, details.extent},
-		1,
-		{},
-		1, &colorAttachment,
-		&depthAttachment,
-		nullptr
-	};
-
-	commandBuffer.beginRendering(&renderingInfo);
-	}
-
-	{// Viewport and scissor
-	VkExtent2D renderTargetSize = window.getFramebufferExtent();
-
-	vk::Viewport viewport {
-		0.0f, 0.0f,
-		(float)renderTargetSize.width, (float)renderTargetSize.height,
-		0.0f, 1.0f
-	};
-	commandBuffer.setViewport(0, 1, &viewport);
-
-	vk::Rect2D scissor {
-		{0, 0}, renderTargetSize
-	};
-	commandBuffer.setScissor(0, 1, &scissor);
-	}
+	commandBuffer.setViewportAndScissor(details.extent);
 }
 
 
 bool Swapchain::endRendering(void) {
-	vk::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
+	ove::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
 
 	// End dynamic rendering
-	commandBuffer.endRendering();
+	commandBuffer->endRendering();
 
 	{// Image layout transition
 	vk::Image swapchainImage = images[swapchainImageIndex];
@@ -516,7 +315,7 @@ bool Swapchain::endRendering(void) {
 		}
 	};
 
-	commandBuffer.pipelineBarrier(
+	commandBuffer->pipelineBarrier(
 		vk::PipelineStageFlagBits::eColorAttachmentOutput,
 		vk::PipelineStageFlagBits::eBottomOfPipe,
 		{},
@@ -527,18 +326,16 @@ bool Swapchain::endRendering(void) {
 	}
 
 	{// Submit command buffer to the graphics queue
-	commandBuffer.end();
+	commandBuffer->end();
 
-	vk::Semaphore waitSemaphores[] = {inFlightResources.getAcquireSemaphore()};
-	vk::PipelineStageFlags waitStages[] = {vk::PipelineStageFlagBits::eColorAttachmentOutput};
-	vk::Semaphore signalSemaphores[] = {submitSemaphores[swapchainImageIndex]};
-
-	vk::SubmitInfo submitInfo {
-		1, waitSemaphores, waitStages,
-		1, &commandBuffer,
-		1, signalSemaphores
-	};
-	global::pDevice->graphicsQueue.submit(submitInfo, inFlightResources.getInFlightFence());
+	vk::Semaphore waitSemaphore = inFlightResources.getAcquireSemaphore();
+	vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+	vk::Semaphore signalSemaphore = submitSemaphores[swapchainImageIndex];
+	commandBuffer.submit(
+		&waitSemaphore, &waitStage,
+		&signalSemaphore,
+		inFlightResources.getInFlightFence()
+	);
 	}
 
 	// Increment frame index
@@ -569,5 +366,3 @@ bool Swapchain::endRendering(void) {
 }
 
 }
-
-#undef logicalDevice
