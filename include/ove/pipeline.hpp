@@ -10,27 +10,24 @@ namespace ove
 //
 
 class ShaderModule {
-	private:
-	vk::ShaderModule shaderModule = VK_NULL_HANDLE;
-
-	public:
+public:
 	/**
- 	 * @brief Creates a shader module from code in memory using C-style pointers.
+ 	 * @brief Creates a shader module from code in memory using C-style pointers
  	 */
 	ShaderModule(const uint32_t *pCode, size_t codeSize);
 
 	/**
- 	 * @brief Creates a shader module from code in memory using vulkan array proxy.
+ 	 * @brief Creates a shader module from code in memory using vulkan array proxy
  	 */
 	ShaderModule(const vk::ArrayProxy<uint32_t> &code);
 
 	/**
- 	 * @brief Creates a shader module from a file on disk.
+ 	 * @brief Creates a shader module from a file on disk
  	 */
 	ShaderModule(const char *fileName);
 
 	/**
- 	 * @brief Destructs the shader module.
+ 	 * @brief Destructs the shader module
  	 */
 	~ShaderModule();
 
@@ -42,18 +39,21 @@ class ShaderModule {
 	ShaderModule& operator=(ShaderModule&& other) noexcept;
 
 	/**
- 	 * @brief Type conversion to vk::ShaderModule.
+ 	 * @brief Type conversion to vk::ShaderModule
  	 */
 	operator vk::ShaderModule() const noexcept {return shaderModule;}
+
+private:
+	vk::ShaderModule shaderModule = VK_NULL_HANDLE;
 };
 
 class PipelineManager {
-	private:
+private:
 	vk::PipelineCache pipelineCache = VK_NULL_HANDLE;
 	std::set<vk::Pipeline> pipelines;
 	std::set<vk::PipelineLayout> pipelineLayouts;
 
-	public:
+public:
 	/**
  	 * @brief Constructs an ove::PipelineManager.
  	 */

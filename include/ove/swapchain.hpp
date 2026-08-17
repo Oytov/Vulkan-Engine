@@ -1,9 +1,7 @@
 #ifndef ove_swapchain_hpp
 #define ove_swapchain_hpp
-
 #include "ove/window.hpp"
-#include "ove/allocator.hpp"
-#include "frameResources.hpp"
+#include "ove/executionObjects.hpp"
 
 #include <vulkan/vulkan.hpp>
 
@@ -40,9 +38,40 @@ bool chooseSwapchainDetails(
 	uint32_t numSwapchainImages,
 	vk::PresentModeKHR preferredPresentMode,
 	SwapchainDetails *pSwapchainDetails
-);
+) noexcept;
 }
 
+
+// Manages a swapchain image and it's view
+struct SwapchainImage {
+public:
+	vk::Image image;
+	vk::ImageView view;
+
+	SwapchainImage(vk::Image image, vk::ImageView view) : image(image), view(view) {}
+
+	~SwapchainImage() { _destroy(); }
+
+	// Delete copy operators for RAII
+	SwapchainImage(const SwapchainImage&) = delete;
+	SwapchainImage& operator=(const SwapchainImage&) = delete;
+
+	// Move constructor
+	SwapchainImage(SwapchainImage &&other) noexcept { _move(other); }
+
+	// Move assignment
+	SwapchainImage& operator=(SwapchainImage &&other) noexcept {
+		if (this != &other) {
+			_destroy();
+			_move(other);
+		}
+		return *this;
+	}
+
+private:
+	void _move(SwapchainImage &) noexcept;
+	void _destroy(void) noexcept;
+};
 
 class Swapchain {
 private:
@@ -51,13 +80,9 @@ private:
 	vk::SwapchainKHR swapchain;
 	internal::SwapchainDetails details;
 
-	// TODO: unify into one vector to save 32 bytes
 	uint32_t swapchainImageIndex = UINT32_MAX;
-	std::vector<vk::Image> images;
-	std::vector<vk::ImageView> views;
-	std::vector<vk::Semaphore> submitSemaphores;
-
-	FrameResourceManager inFlightResources;
+	std::vector<ove::Semaphore> submitSemaphores;
+	std::vector<ove::SwapchainImage> swapchainImages;
 
 	/**
 	 * @brief Creates the resources for the swapchain instance.
@@ -81,66 +106,33 @@ public:
 	 * @param[in]	numFramesInFlight		Number of frames in flight
 	 * @param[in]	preferredPresentMode	Presentation mode
 	 */
-	Swapchain(
-		const Window &window,
-		uint32_t numSwapchainImages,
-		uint32_t numFramesInFlight,
-		vk::PresentModeKHR preferredPresentMode,
-		Allocator &allocator
-	);
+	Swapchain(const Window &window, uint32_t numSwapchainImages, vk::PresentModeKHR preferredPresentMode);
 
 	/**
 	 * @brief Destructs an ove::Swapchain.
 	 */
 	~Swapchain();		// TODO: VK_EXT_swapchain_maintenance1 
 
-	// Delete some operators for RAII
+	// Delete copy operators for RAII
 	Swapchain(const Swapchain&) = delete;
 	Swapchain& operator=(const Swapchain&) = delete;
 
 	/**
 	 * @brief Recreates the resources for the swapchain instance.
-	 *
-	 * @param[in]	numSwapchainImages		Number of swapchain images
-	 * @param[in]	preferredPresentMode	Presentation mode
 	 */
-	void recreate(
-		uint32_t numSwapchainImages,
-		vk::PresentModeKHR preferredPresentMode
-	);
+	void recreate();
 
-	/**
-	 * @brief Changes maximum number of frames in flight.
-	 *
-	 * @param[in]	newMaximumFramesInFlight	New value
-	 */
-	void changeMaximumFramesInFlight(uint32_t newMaximumFramesInFlight) {inFlightResources.changeNumFramesInFlight(newMaximumFramesInFlight);}
+	vk::Result tryAcquireImage(vk::Semaphore acquireSemaphore);
 
-	/**
-	 * @brief Prepares to render a frame.
-	 */
-	void beginRendering(void);
+	// Returns if the swapchain was recreated
+	bool acquireImage(vk::Semaphore acquireSemaphore);
 
-	/**
-	 * @brief Finishes rendering a frame, and presents it.
-	 *
-	 * @return true if the frame was presented and vice versa.
-	 */
-	bool endRendering(void);
+	const SwapchainImage &getCurrentSwapchainImage(void) const noexcept { return swapchainImages[swapchainImageIndex]; }
 
-	/**
-	 * @brief Returns a const reference to the in flight resources handler.
-	 *
-	 * @return const FrameResourceManager reference.
-	 */
-	const FrameResourceManager &getInflightResourceHandler(void) const {return inFlightResources;}
+	vk::Semaphore getCurrentSubmitSemaphore(void) const noexcept { return submitSemaphores[swapchainImageIndex]; }
 
-	/**
-	 * @brief Returns a reference to the in flight resources handler.
-	 *
-	 * @return FrameResourceManager reference.
-	 */
-	FrameResourceManager &getInflightResourceHandler(void) {return inFlightResources;}
+	// Returns if the swapchain was recreated
+	bool present(void);
 
 };
 

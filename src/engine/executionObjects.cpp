@@ -1,8 +1,7 @@
 #include "ove/executionObjects.hpp"
 #include "ove/internal/internal.hpp"
 
-#include <algorithm>
-#include <cstdlib>
+#include <memory>
 
 // Command pools and buffers, fences, semaphores
 
@@ -14,11 +13,12 @@ namespace ove
 	other.attribName = VK_NULL_HANDLE
 
 #define OVE_MOVE_ASSIGNMENT_HELPER(attribName, destroyFunction)	\
-	if (this != &other) {										\
+	if (this != std::addressof(other)) {						\
 		if (attribName != VK_NULL_HANDLE)						\
 			destroyFunction(attribName);						\
 		OVE_MOVE_CONSTRUCTOR_HELPER(attribName);				\
-	}
+	} return *this
+
 
 /*-----------------------------------Fence-----------------------------------*/
 
@@ -39,7 +39,6 @@ Fence::Fence(Fence&& other) {
 // Move assignment
 Fence& Fence::operator=(Fence&& other) {
 	OVE_MOVE_ASSIGNMENT_HELPER(fence, logicalDevice.destroyFence);
-	return *this;
 }
 
 // Reset
@@ -48,9 +47,19 @@ void Fence::reset(void) const {
 }
 
 // Wait
-vk::Result Fence::wait(uint64_t timeout) const {
-	return logicalDevice.waitForFences(fence, vk::True, timeout);
+bool Fence::wait(uint64_t timeout) const {
+	return logicalDevice.waitForFences(fence, vk::True, timeout) == vk::Result::eSuccess;
 }
+
+// Wait and reset or throw
+bool Fence::waitAndReset(uint64_t timeout) const {
+	if (wait(timeout)) {
+		reset();
+		return true;
+	}
+	return false;
+}
+
 
 
 /*---------------------------------Semaphore---------------------------------*/
@@ -72,7 +81,6 @@ Semaphore::Semaphore(Semaphore&& other) {
 // Move assignment
 Semaphore& Semaphore::operator=(Semaphore&& other) {
 	OVE_MOVE_ASSIGNMENT_HELPER(sem, logicalDevice.destroySemaphore);
-	return *this;
 }
 
 
@@ -114,7 +122,6 @@ CommandPool::CommandPool(CommandPool&& other) {
 // Move assignment
 CommandPool& CommandPool::operator=(CommandPool&& other) {
 	OVE_MOVE_ASSIGNMENT_HELPER(pool, logicalDevice.destroyCommandPool);
-	return *this;
 }
 
 ove::CommandBuffer CommandPool::allocateCommandBuffer(vk::CommandBufferLevel level) {
@@ -123,11 +130,11 @@ ove::CommandBuffer CommandPool::allocateCommandBuffer(vk::CommandBufferLevel lev
 	if (logicalDevice.allocateCommandBuffers(&allocInfo, &buffer) != vk::Result::eSuccess) {
 		throw std::runtime_error("Failed to allocate command buffer");
 	}
-	return CommandBuffer(buffer, *this);
+	return CommandBuffer(queue, buffer);
 }
 
-void CommandPool::freeCommandBuffer(vk::CommandBuffer buffer) noexcept {
-	logicalDevice.freeCommandBuffers(pool, buffer);
+void CommandPool::freeCommandBuffer(ove::CommandBuffer buffer) noexcept {
+	logicalDevice.freeCommandBuffers(pool, static_cast<vk::CommandBuffer>(buffer));
 }
 
 
@@ -138,8 +145,8 @@ void CommandBuffer::bindVertexBuffers(
 	uint32_t bindingCount,
 	const Buffer *pVertexBuffers,
 	const vk::DeviceSize *pOffsets
-) noexcept {
-	vk::Buffer *buffers = static_cast<vk::Buffer*>(OVE_ALLOCA( sizeof(vk::Buffer) * bindingCount ));
+) const noexcept {
+	vk::Buffer *buffers = OVE_ALLOCA(vk::Buffer, bindingCount);
 	for (size_t i = 0; i < bindingCount; i++) {
 		buffers[i] = pVertexBuffers[i].getBuffer();
 	}
@@ -148,17 +155,21 @@ void CommandBuffer::bindVertexBuffers(
 }
 
 void CommandBuffer::submit(
-	const vk::Semaphore *pWaitSemaphore,
+	uint32_t waitSemaphoreCount,
+	const vk::Semaphore *pWaitSemaphores,
 	const vk::PipelineStageFlags *pWaitDstStageMask,
-	const vk::Semaphore *pSignalSemaphore,
-	vk::Fence signalFence
-) {
-	vk::SubmitInfo submitInfo{
-		pWaitSemaphore   ? 1u : 0u, pWaitSemaphore, pWaitDstStageMask,
-		1, &buffer,
-		pSignalSemaphore ? 1u : 0u, pSignalSemaphore
-	};
-	pool.queue.submit(submitInfo, signalFence);
+	uint32_t signalSemaphoreCount,
+	const vk::Semaphore *pSignalSemaphores,
+	vk::Fence fence
+) const {
+	queue.submit(
+		vk::SubmitInfo{
+			waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask,
+			1, &buffer,
+			signalSemaphoreCount, pSignalSemaphores
+		},
+		fence
+	);
 }
 
 void CommandBuffer::beginBasicRendering(
@@ -170,7 +181,7 @@ void CommandBuffer::beginBasicRendering(
 	vk::RenderingAttachmentInfo colorAttachment {
 		renderTargetView,
 		vk::ImageLayout::eColorAttachmentOptimal,
-		vk::ResolveModeFlagBits::eAverage, resolveView, vk::ImageLayout::eAttachmentOptimal,
+		vk::ResolveModeFlagBits::eAverage, resolveView, vk::ImageLayout::eColorAttachmentOptimal,
 		vk::AttachmentLoadOp::eClear,
 		vk::AttachmentStoreOp::eDontCare,
 		{{0.0f, 0.0f, 0.0f, 1.0f}}
@@ -195,7 +206,7 @@ void CommandBuffer::beginBasicRendering(
 		nullptr
 	};
 
-	buffer.beginRendering(&renderingInfo);
+	buffer.beginRendering(renderingInfo);
 }
 
 void CommandBuffer::setViewportAndScissor(vk::Extent2D renderArea) const noexcept {
@@ -210,46 +221,30 @@ void CommandBuffer::setViewportAndScissor(vk::Extent2D renderArea) const noexcep
 	buffer.setScissor(0, scissor);
 }
 
+void CommandBuffer::imageMemoryBarrier(
+	vk::Image image,
+	vk::AccessFlags srcAccessMask, vk::AccessFlags dstAccessMask,
+	vk::ImageLayout oldLayout, vk::ImageLayout newLayout,
+	vk::ImageSubresourceRange subresourceRange,
 
-void uploadToBuffer(
-	vk::CommandBuffer commandBuffer,		// from a resettable pool, from the transfer queue family
-	vk::Fence fence,
-	const Buffer& dest,
-	const Buffer& staging,
-	const void *pSrc,
-	size_t srcSize,
-	bool isStagingMemoryCoherent
-) {
-	size_t totalSize = std::min(srcSize, dest.getSize());
-	size_t stagingSize = staging.getSize();
+	vk::PipelineStageFlags srcStageMask, vk::PipelineStageFlags dstStageMask,
+	vk::DependencyFlags dependencyFlags
+) const noexcept {
+	vk::ImageMemoryBarrier barrier {
+		srcAccessMask, dstAccessMask,
+		oldLayout, newLayout,
+		VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+		image,
+		subresourceRange
+	};
 
-	for (size_t i = 0; i < totalSize; i += stagingSize) {
-		// Copy data to staging buffer in CPU memory
-		size_t copySize = std::min(stagingSize, srcSize - i);
-		std::memcpy(staging.getMappedPointer(), static_cast<const char*>(pSrc) + i, copySize);
-		if (!isStagingMemoryCoherent) {
-			logicalDevice.flushMappedMemoryRanges(vk::MappedMemoryRange{staging.getMemory(), 0, copySize});
-		}
-
-		// Record commands to copy data from the staging buffer to the destination buffer
-		commandBuffer.begin(vk::CommandBufferBeginInfo{});
-		commandBuffer.copyBuffer(staging.getBuffer(), dest.getBuffer(), vk::BufferCopy{0, i, copySize});
-		commandBuffer.end();
-
-		// Submit commands and wait
-		vk::SubmitInfo submitInfo {
-			0, nullptr, nullptr,
-			1, &commandBuffer,
-			0, nullptr
-		};
-		global::pDevice->transferQueue.submit(submitInfo, fence);
-		if (logicalDevice.waitForFences(fence, vk::True, UINT64_MAX) != vk::Result::eSuccess) {
-			throw std::runtime_error("Failed wait for transfer complete fence");
-		}
-
-		logicalDevice.resetFences(fence);
-		commandBuffer.reset();
-	}
+	buffer.pipelineBarrier(
+		srcStageMask, dstStageMask,
+		dependencyFlags,
+		0, nullptr,
+		0, nullptr,
+		1, &barrier
+	);
 }
 
 

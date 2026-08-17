@@ -9,7 +9,7 @@
 #endif
 
 // Todo: cross compiler support
-#define OVE_ALLOCA(x) alloca(x)
+#define OVE_ALLOCA(Type, count) reinterpret_cast<Type*>(alloca(sizeof(Type) * count))
 
 namespace ove
 {
@@ -19,6 +19,10 @@ constexpr auto vulkanApiVersion = vk::ApiVersion13;
 constexpr vk::AllocationCallbacks *vulkanAllocator = nullptr;
 
 constexpr std::array validationLayerNames = {"VK_LAYER_KHRONOS_validation"};
+
+static inline size_t roundUp(size_t x, size_t multiple) {
+    return ((x + multiple - 1) / multiple) * multiple;
+}
 
 }
 

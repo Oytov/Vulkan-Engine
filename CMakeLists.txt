@@ -37,6 +37,7 @@ target_link_options(project_options INTERFACE
 
 file(GLOB_RECURSE OVE_SOURCES CONFIGURE_DEPENDS
     "${PROJECT_SOURCE_DIR}/src/engine/*.cpp"
+	"${PROJECT_SOURCE_DIR}/src/engine/internal/*.cpp"
 )
 
 add_library(ove STATIC ${OVE_SOURCES})

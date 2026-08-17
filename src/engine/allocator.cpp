@@ -3,27 +3,74 @@
 #include "ove/internal/internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
+#include <OutputStreamUtils.hpp>
 
 #include <vulkan/vulkan.hpp>
 
 namespace ove
 {
 
-namespace internal {
-	static uint32_t findMemoryTypeIndex(vk::MemoryPropertyFlags memoryFlags, uint32_t memoryTypeBits) {
+namespace internal
+{
+	/**
+	 * @brief Find suitable memory type index
+	 *
+	 * @param[in]	memoryProperties	Required memory properties
+	 * @param[in]	memoryTypeBits		Bitmask of valid memory type indices
+	 *
+	 * @return memory type index
+	 */
+	static uint32_t findMemoryTypeIndex(vk::MemoryPropertyFlags memoryProperties, uint32_t memoryTypeBits) noexcept {
 		vk::PhysicalDeviceMemoryProperties memProps = global::pDevice->getPhysicalDevice().getMemoryProperties();
 
 		for (size_t index = 0; index < memProps.memoryTypeCount; index++) {
 			auto memoryTypePropertyFlags = memProps.memoryTypes[index].propertyFlags;
-			if ( ((memoryFlags & memoryTypePropertyFlags) == memoryFlags) && ((1u << index) & memoryTypeBits) ) {
+			if ( ((memoryProperties & memoryTypePropertyFlags) == memoryProperties) && ((1u << index) & memoryTypeBits) ) {
 				return index;
 			}
 		}
 
+		oslError << "Failed to find a memory type that satisfies both memoryTypeBits: " << memoryTypeBits
+			<< " and memoryProperties: " << static_cast<uint32_t>(memoryProperties);
+
 		return UINT32_MAX;
 	}
 
+	internal::Allocation allocateDedicatedAllocation(
+		const vk::MemoryRequirements &memoryRequirements,
+		vk::MemoryPropertyFlags memoryProperties
+	) noexcept {
+		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryProperties, memoryRequirements.memoryTypeBits);
+		if (memoryTypeIndex == UINT32_MAX) {
+			return internal::Allocation::createFailedAllocation();
+		}
 
+		vk::DeviceMemory dedicatedMemory = logicalDevice.allocateMemory({memoryRequirements.size, memoryTypeIndex}, vulkanAllocator);
+
+		void *mappedPointer = nullptr;
+		if (memoryProperties & vk::MemoryPropertyFlagBits::eHostVisible) {
+			mappedPointer = logicalDevice.mapMemory(dedicatedMemory, 0, vk::WholeSize);
+		}
+
+		oslVerbose << "Dedicated allocation; size: " << Size(memoryRequirements.size) << "; memoryTypeIndex: " << memoryTypeIndex;
+		return internal::Allocation::createDedicatedAllocation(dedicatedMemory, memoryRequirements.size, 0, mappedPointer);
+	}
+
+	void freeDedicatedAllocation(const Allocation &allocation) noexcept {
+		if (!allocation.isDedicatedAllocation) return;
+
+		if (allocation.hostMapped()) logicalDevice.unmapMemory(allocation.memory);
+		logicalDevice.freeMemory(allocation.memory, vulkanAllocator);
+
+		oslVerbose << "Dedicated allocation; freed " << Size(allocation.size);
+	}
+
+	/**
+	 * @brief Merge two un-occupied chunks
+	 *
+	 * @param[in]	a	A chunk
+	 * @param[in]	b	The chunk on the right of b
+	 */
 	static void mergeChunks(Chunk *a, Chunk *b) {
 		// Null or occupied chunk present
 		if (a == nullptr || b == nullptr || a->occupied || b->occupied) return;
@@ -84,28 +131,32 @@ namespace internal {
 	}
 
 
-	bool Pool::validMemoryType(uint32_t memoryTypeBits, vk::MemoryPropertyFlags memoryPropertyFlags) const {
-		return ((1u << memoryIndex) & memoryTypeBits) && ( (memoryFlags & memoryPropertyFlags) == memoryPropertyFlags );
+	bool Pool::validMemoryType(uint32_t memoryTypeBits, vk::MemoryPropertyFlags memoryProperties) const {
+		return ((1u << memoryIndex) & memoryTypeBits) && ( (memoryFlags & memoryProperties) == memoryProperties );
 	}
 
 
 	Allocation Pool::allocate(vk::DeviceSize allocationSize, vk::DeviceSize alignment) {
-		if (allocationSize > freeSize) return failedPoolAllocationResult;
-
 		Chunk *stepper = nullptr, **pPreviousPNext = &pHead;	// Pointer to previous pNext
 		vk::DeviceSize padSize, totalSize;
-		for (stepper = pHead; stepper != nullptr; pPreviousPNext = &stepper->pNext, stepper = stepper->pNext) {
+
+		// Search through the linked list to find a large enough empty chunk
+		for (
+			stepper = pHead;
+			stepper != nullptr;
+			pPreviousPNext = &stepper->pNext, stepper = stepper->pNext
+		) {
 			if (stepper->occupied) continue;
 
 			padSize = (alignment - (stepper->offset % alignment)) % alignment;
 			totalSize = padSize + allocationSize;
 
-			if (stepper->size >= totalSize) break;
+			if (stepper->size >= totalSize) break;		// Found
 		}
 
 		// No free chunk found
 		if (stepper == nullptr) {
-			return failedPoolAllocationResult;
+			return Allocation::createFailedAllocation();
 		}
 
 		// Found chunk of exact size
@@ -115,7 +166,7 @@ namespace internal {
 			
 			vk::DeviceSize offset = stepper->offset + padSize;
 			void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
-			return {false, memory, allocationSize, offset, hostPtr};
+			return Allocation::createPoolAllocation(memory, allocationSize, offset, hostPtr);
 		}
 
 		// Found chunk that is larger than the required size
@@ -129,16 +180,16 @@ namespace internal {
 
 			vk::DeviceSize offset = stepper->offset - totalSize + padSize;
 			void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
-			return {false, memory, allocationSize, offset, hostPtr};
+			return Allocation::createPoolAllocation(memory, allocationSize, offset, hostPtr);
 		}
 	}
 
 
 	bool Pool::free(const Allocation &allocation) {
-		if (this->memory != allocation.getMemory()) return false;
+		if (this->memory != allocation.memory) return false;
 
 		for (Chunk *stepper = pHead, *previous = nullptr; stepper != nullptr; previous = stepper, stepper = stepper->pNext) {
-			if (stepper->offset <= allocation.getMemoryOffset() && allocation.getMemoryOffset() < stepper->offset + stepper->size) {
+			if (stepper->offset <= allocation.offset && allocation.offset < stepper->offset + stepper->size) {
 				stepper->occupied = false;
 				freeSize += stepper->size;
 
@@ -169,320 +220,89 @@ bool Allocator::prunePools(void) {
 
 
 internal::Allocation Allocator::allocateWithinPools(
-	vk::DeviceSize allocationSize,
-	vk::DeviceSize alignment,
-	uint32_t memoryTypeBits,
-	vk::MemoryPropertyFlags memoryPropertyFlags
+	const vk::MemoryRequirements &memoryRequirements,
+	vk::MemoryPropertyFlags memoryProperties
 ) {
-	for (auto &pool : memoryPools) {
-		// Pool isn't the valid memory type
-		if (!pool.validMemoryType(memoryTypeBits, memoryPropertyFlags)) continue;
+	for (size_t idx = 0; idx < memoryPools.size(); idx++) {
+		auto &pool = memoryPools[idx];
 
-		auto allocation = pool.allocate(allocationSize, alignment);
+		// Pool isn't the valid memory type
+		if (!pool.validMemoryType(memoryRequirements.memoryTypeBits, memoryProperties)) continue;
+
+		internal::Allocation allocation = pool.allocate(memoryRequirements.size, memoryRequirements.alignment);
 
 		// Unable to allocate within this pool
 		if (!allocation.successful()) continue;
 
 		// Successful allocation
+		oslVerbose << "Pool[" << idx << "]; size: " << Size(memoryRequirements.size) << "; poolOffset: " << allocation.offset;
 		return allocation;
 	}
 
-	return internal::failedPoolAllocationResult;
+	return internal::Allocation::createFailedAllocation();
 }
 
-
-
-Allocator::~Allocator() {
-	for (auto &buffer : buffers) {
-		logicalDevice.destroyBuffer(buffer, vulkanAllocator);
-	}
-
-	for (auto &image : images) {
-		logicalDevice.destroyImage(image, vulkanAllocator);
-	}
-
-	for (auto &view : views) {
-		logicalDevice.destroyImageView(view, vulkanAllocator);
-	}
-
-	for (auto &dedicatedAllocation : dedicatedAllocations) {
-		logicalDevice.freeMemory(dedicatedAllocation, vulkanAllocator);
-	}
-}
-
-// TODO: a lot of similar code in the following functions
-
-
-Buffer Allocator::allocateBuffer(
-	vk::DeviceSize size,
-	vk::BufferUsageFlags bufferUsage,
-	vk::MemoryPropertyFlags memoryFlags,
-	bool forceDedicatedAllocation
-) {
-	std::lock_guard<std::mutex> lock(mtx);
-
-	vk::Buffer buffer;
-	vk::MemoryRequirements memoryRequirements;
-
-	{// Create buffer
-	const uint32_t *pQueueFamilyIndices;
-	uint32_t queueFamilyIndexCount;
-	vk::SharingMode sharingMode = global::pDevice->getGPUResourceSharingMode(&queueFamilyIndexCount, &pQueueFamilyIndices);
-
-	vk::BufferCreateInfo createInfo {
-		{},
-		size,
-		bufferUsage,
-		sharingMode,
-		queueFamilyIndexCount, pQueueFamilyIndices
-	};
-
-	buffer = logicalDevice.createBuffer(createInfo, vulkanAllocator);
-	memoryRequirements = logicalDevice.getBufferMemoryRequirements(buffer);
-	buffers.insert(buffer);
-	}
-
-	{// If allocation is above threshold then create a dedicated allocation
-	if (memoryRequirements.size > dedicatedAllocationThreshold || forceDedicatedAllocation) {
-		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryFlags, memoryRequirements.memoryTypeBits);
+internal::Allocation Allocator::allocate(
+	const vk::MemoryRequirements &memoryRequirements,
+	vk::MemoryPropertyFlags memoryProperties
+) noexcept {
+	// Dedicated allocation
+	if (memoryRequirements.size > dedicatedAllocationThreshold) {
+		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryProperties, memoryRequirements.memoryTypeBits);
 		if (memoryTypeIndex == UINT32_MAX) {
-			throw std::runtime_error("Failed to find a valid memory type");
+			return internal::Allocation::createFailedAllocation();
 		}
 
 		vk::DeviceMemory dedicatedMemory = logicalDevice.allocateMemory({memoryRequirements.size, memoryTypeIndex}, vulkanAllocator);
-		dedicatedAllocations.insert(dedicatedMemory);
-		logicalDevice.bindBufferMemory(buffer, dedicatedMemory, 0);
-		
-		void *ptr = nullptr;
-		if (memoryFlags & vk::MemoryPropertyFlagBits::eHostVisible) {
-			ptr = logicalDevice.mapMemory(dedicatedMemory, 0, vk::WholeSize);
+
+		void *mappedPointer = nullptr;
+		if (memoryProperties & vk::MemoryPropertyFlagBits::eHostVisible) {
+			mappedPointer = logicalDevice.mapMemory(dedicatedMemory, 0, vk::WholeSize);
 		}
 
-		return {buffer, {true, dedicatedMemory, size, 0, ptr}};
-	}
+		oslVerbose << "Dedicated allocation through ove::Allocator; size: " << Size(memoryRequirements.size) << "memoryTypeIndex: " << memoryTypeIndex;
+		return internal::Allocation::createDedicatedAllocation(dedicatedMemory, memoryRequirements.size, 0, mappedPointer);
 	}
 
-	{// Allocate within existing pools or a new pool if not enough memory
-	auto allocation = allocateWithinPools(memoryRequirements.size, memoryRequirements.alignment, memoryRequirements.memoryTypeBits, memoryFlags);
-	if (allocation.successful()) {
-		logicalDevice.bindBufferMemory(buffer, allocation.getMemory(), allocation.getMemoryOffset());
-		return {buffer, allocation};
-	}
+	// Pool allocation
 	else {
-		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryFlags, memoryRequirements.memoryTypeBits);
-		if (memoryTypeIndex == UINT32_MAX) {
-			throw std::runtime_error("Failed to find a valid memory type");
+		auto allocation = allocateWithinPools(memoryRequirements, memoryProperties);
+		if (allocation.successful()) {
+			return allocation;
 		}
 
+		// Create new pool
+		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryProperties, memoryRequirements.memoryTypeBits);
+		if (memoryTypeIndex == UINT32_MAX) {
+			return internal::Allocation::createFailedAllocation();
+		}
 		memoryPools.emplace_back(poolSize, memoryTypeIndex);
+		oslVerbose << "Pool[" << memoryPools.size() - 1 << "] created; memoryTypeIndex: " << memoryTypeIndex;
 
-		allocation = allocateWithinPools(memoryRequirements.size, memoryRequirements.alignment, memoryRequirements.memoryTypeBits, memoryFlags);
+		// Try allocating again
+		allocation = allocateWithinPools(memoryRequirements, memoryProperties);
 		if (!allocation.successful()) {
-			throw std::runtime_error("Failed allocation after creating a new pool");
+			oslFatal << "[BIG PROBLEMS IF YOU CAN READ THIS ON THE TERMINAL] "
+				<< "Failed to allocate after creating a new pool. allocationSize(" << Size(memoryRequirements.size) << "); poolSize(" << poolSize << ")";
+			return internal::Allocation::createFailedAllocation();
 		}
 
-		logicalDevice.bindBufferMemory(buffer, allocation.getMemory(), allocation.getMemoryOffset());
-		return {buffer, allocation};
-	}
+		return allocation;
 	}
 }
 
+void Allocator::free(const internal::Allocation &allocation) noexcept {
+	for (size_t idx = 0; idx < memoryPools.size(); idx++) {
+		auto &pool = memoryPools[idx];
 
-Texture Allocator::allocateTexture(
-	vk::ImageType imageType,
-	vk::Format format,
-	vk::Extent3D dimensions,
-	vk::SampleCountFlagBits samples,
-	vk::ImageTiling imageTiling,
-	vk::ImageUsageFlags imageUsage,
+		// Wrong pool
+		if (!pool.free(allocation)) continue;
 
-	vk::ImageAspectFlags imageViewAspectFlags,
+		// Freed
+		oslVerbose << "Pool[" << idx << "]; freed " << Size(allocation.size);
 
-	vk::MemoryPropertyFlags memoryFlags,
-	bool forceDedicatedAllocation
-) {
-	std::lock_guard<std::mutex> lock(mtx);
-
-	vk::Image image;
-	vk::ImageView view;
-	vk::MemoryRequirements memoryRequirements;
-
-	{// Create image
-	const uint32_t *pQueueFamilyIndices;
-	uint32_t queueFamilyIndexCount;
-	vk::SharingMode sharingMode = global::pDevice->getGPUResourceSharingMode(&queueFamilyIndexCount, &pQueueFamilyIndices);
-
-	// Sanitize the extent
-	switch (imageType) {
-	case vk::ImageType::e1D:
-		dimensions.setHeight(1);
-	case vk::ImageType::e2D:
-		dimensions.setDepth(1);
-	default:;
-	}
-
-	vk::ImageCreateInfo createInfo {
-		{},
-		imageType,
-		format,
-		dimensions,
-		/* TODO: */	1, 1,
-		samples,
-		imageTiling,
-		imageUsage,
-		sharingMode,
-		queueFamilyIndexCount, pQueueFamilyIndices,
-		vk::ImageLayout::eUndefined
-	};
-
-	image = logicalDevice.createImage(createInfo, vulkanAllocator);
-	memoryRequirements = logicalDevice.getImageMemoryRequirements(image);
-	images.insert(image);
-	}
-
-	vk::ImageViewCreateInfo imageViewCreateInfo;
-	{// Create view
-	vk::ImageViewType viewType;
-	switch (imageType) {
-	case vk::ImageType::e1D:
-		viewType = vk::ImageViewType::e1D;
-		break;
-	case vk::ImageType::e2D:
-		viewType = vk::ImageViewType::e2D;
-		break;
-	case vk::ImageType::e3D:
-		viewType = vk::ImageViewType::e3D;
-		break;
-	}
-	
-	imageViewCreateInfo = {
-		{},
-		image,
-		viewType,
-		format,
-		{},		// TODO: maybe user supplied value?
-		{		// TODO:
-			imageViewAspectFlags,
-			0, 1,
-			0, 1
-		}
-	};
-	}
-
-	{// Dedicated allocation
-	if (memoryRequirements.size > dedicatedAllocationThreshold || forceDedicatedAllocation) {
-		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryFlags, memoryRequirements.memoryTypeBits);
-		if (memoryTypeIndex == UINT32_MAX) {
-			throw std::runtime_error("Failed to find a valid memory type");
-		}
-
-		vk::DeviceMemory dedicatedMemory = logicalDevice.allocateMemory({memoryRequirements.size, memoryTypeIndex}, vulkanAllocator);
-		dedicatedAllocations.insert(dedicatedMemory);
-		logicalDevice.bindImageMemory(image, dedicatedMemory, 0);
-		
-		view = logicalDevice.createImageView(imageViewCreateInfo, vulkanAllocator);
-		views.insert(view);
-
-		void *ptr = nullptr;
-		if (memoryFlags & vk::MemoryPropertyFlagBits::eHostVisible) {
-			ptr = logicalDevice.mapMemory(dedicatedMemory, 0, vk::WholeSize);
-		}
-		
-		return {image, view, {true, dedicatedMemory, memoryRequirements.size, 0, ptr}};
-	}
-	}
-
-	{// Allocate within existing pools or a new pool if not enough memory
-	auto allocation = allocateWithinPools(memoryRequirements.size, memoryRequirements.alignment, memoryRequirements.memoryTypeBits, memoryFlags);
-	if (allocation.successful()) {
-		logicalDevice.bindImageMemory(image, allocation.getMemory(), allocation.getMemoryOffset());
-		view = logicalDevice.createImageView(imageViewCreateInfo, vulkanAllocator);
-		views.insert(view);
-		return {image, view, allocation};
-	}
-	else {
-		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryFlags, memoryRequirements.memoryTypeBits);
-		if (memoryTypeIndex == UINT32_MAX) {
-			throw std::runtime_error("Failed to find a valid memory type");
-		}
-
-		memoryPools.emplace_back(poolSize, memoryTypeIndex);
-
-		allocation = allocateWithinPools(memoryRequirements.size, memoryRequirements.alignment, memoryRequirements.memoryTypeBits, memoryFlags);
-		if (!allocation.successful()) {
-			throw std::runtime_error("Failed allocation after creating a new pool");
-		}
-
-		logicalDevice.bindImageMemory(image, allocation.getMemory(), allocation.getMemoryOffset());
-		view = logicalDevice.createImageView(imageViewCreateInfo, vulkanAllocator);
-		views.insert(view);
-		return {image, view, allocation};
-	}
-	}
-}
-
-// TODO: pruning activation code can be a bit better, doesnt matter tbf, but yea
-
-
-void Allocator::freeBuffer(Buffer &buffer) {
-	std::lock_guard<std::mutex> lock(mtx);
-
-	// Unmap memory
-	if (buffer.isDedicatedAllocation() && buffer.isMapped()) {
-		logicalDevice.unmapMemory(buffer.getMemory());
-		// buffer.allocation.ptr = nullptr; // TODO
-	}
-
-	buffers.erase(buffer.getBuffer());
-	logicalDevice.destroyBuffer(buffer.getBuffer(), vulkanAllocator);
-	// buffer.buffer = VK_NULL_HANDLE;	TODO
-
-	if (buffer.isDedicatedAllocation()) {
-		dedicatedAllocations.erase(buffer.getMemory());
-		logicalDevice.free(buffer.getMemory());
-	}
-	else {
-		for (auto &pool : memoryPools) {
-			// Wrong pool
-			if (!pool.free(buffer.getAllocation())) continue;
-
-			// Deallocated
-			prunePools();
-			return;
-		}
-	}
-}
-
-
-void Allocator::freeTexture(Texture &texture) {
-	std::lock_guard<std::mutex> lock(mtx);
-
-	// Unmap memory
-	if (texture.isDedicatedAllocation() && texture.isMapped()) {
-		logicalDevice.unmapMemory(texture.getMemory());
-		// buffer.allocation.ptr = nullptr; TODO
-	}
-
-	images.erase(texture.getImage());
-	logicalDevice.destroyImage(texture.getImage(), vulkanAllocator);
-	// buffer.buffer = VK_NULL_HANDLE;	TODO
-
-	views.erase(texture.getView());
-	logicalDevice.destroyImageView(texture.getView(), vulkanAllocator);
-
-	if (texture.isDedicatedAllocation()) {
-		dedicatedAllocations.erase(texture.getMemory());
-		logicalDevice.free(texture.getMemory());
-	}
-	else {
-		for (auto &pool : memoryPools) {
-			// Wrong pool
-			if (!pool.free(texture.getAllocation())) continue;
-
-			// Deallocated
-			prunePools();
-			return;
-		}
+		prunePools();
+		return;
 	}
 }
 

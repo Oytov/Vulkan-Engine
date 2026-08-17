@@ -2,3 +2,4 @@
 count-lines.bat
 *.spv
 build/
+build.bat

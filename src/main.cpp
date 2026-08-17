@@ -23,17 +23,20 @@ void key_callback(
 	int mods
 );
 
+
 int main() {
 	constexpr bool validationLayersEnabled = true;
+	constexpr vk::Extent2D windowSize = {854, 480};
+
 	ove::GLFWContext glfwContext;
 	ove::Instance instance(validationLayersEnabled);
-	ove::Window window(854, 480, "Oytov's Vulkan Engine");
+	ove::Window window(windowSize, "Oytov's Vulkan Engine");
 	ove::Device device(window, 3, vk::PresentModeKHR::eFifo);
 	ove::Allocator allocator;
-	ove::Swapchain swapchain(window, 3, 2, vk::PresentModeKHR::eFifo, allocator);
-	ove::FrameResourceManager &ifr = swapchain.getInflightResourceHandler();
+	ove::Swapchain swapchain(window, 3, vk::PresentModeKHR::eFifo);
+	ove::FrameResourceManager frameResources(allocator, 2, windowSize, {1920, 1080});
 
-	glfwSetKeyCallback(window.getWindow(), key_callback);
+	glfwSetKeyCallback(window, key_callback);
 
 	ove::PipelineManager pipelineManager;
 	vk::PipelineLayout layout;
@@ -81,9 +84,7 @@ int main() {
 
 	}
 
-	ove::Buffer stagingBuff, vertBuff, indBuff;
-	uint32_t vertCount = 0, indicesCount = 0;
-	{// Create buffer
+	// Create buffer
 	std::vector<Vertex> vertices;
 	std::vector<uint32_t> indices;
 	constexpr int maxCoord = 32;
@@ -110,50 +111,17 @@ int main() {
 			indices.push_back((x + 1) * (maxCoord + 1) + (y + 1));
 			indices.push_back((x + 0) * (maxCoord + 1) + (y + 1));
 		}
-	}
+	}	
+	uint32_t vertCount = vertices.size();
+	uint32_t indicesCount = indices.size();
 
-	stagingBuff = allocator.allocateBuffer(
-		128000,
-		vk::BufferUsageFlagBits::eTransferSrc,
-		vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent,
-		true
-	);
-	
-	vertCount = vertices.size();
-	vertBuff = allocator.allocateBuffer(
-		sizeof(Vertex) * vertCount,
-		vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst,
-		vk::MemoryPropertyFlagBits::eDeviceLocal
-	);
+	ove::Buffer vertBuff = ove::Buffer::createVertexBuffer(allocator, sizeof(Vertex)  * vertCount);
+	ove::Buffer indBuff  = ove::Buffer::createIndexBuffer(allocator, sizeof(uint32_t) * indicesCount);
 
-	indicesCount = indices.size();
-	indBuff = allocator.allocateBuffer(
-		sizeof(uint32_t) * indicesCount,
-		vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst,
-		vk::MemoryPropertyFlagBits::eDeviceLocal
-	);
-
-	ove::CommandPool cmdPool(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, ove::QueueFamily::transfer);
-	vk::CommandBuffer cmdBuff = cmdPool.allocateCommandBuffer();
-
-	ove::Fence fence;
-	ove::uploadToBuffer(
-		cmdBuff,
-		fence,
-		vertBuff,
-		stagingBuff,
-		vertices.data(),
-		sizeof(Vertex) * vertCount
-	);
-
-	ove::uploadToBuffer(
-		cmdBuff,
-		fence,
-		indBuff,
-		stagingBuff,
-		indices.data(),
-		sizeof(uint32_t) * indicesCount
-	);
+	{
+	ove::StagingBuffer staging(1024);
+	staging.bufferUpload(vertices.size() * sizeof(vertices[0]), vertices.data(), vertBuff);
+	staging.bufferUpload(indices.size() * sizeof(indices[0]), indices.data(), indBuff);
 	}
 
 	oslDebug << "vertCount: " << vertCount << "; indicesCount: " << indicesCount;
@@ -162,12 +130,12 @@ int main() {
 	ove::Camera::FirstPerson camera(glm::radians(70.0f), aspect, {-10.0f, 0.0f, 1.0f});
 
 	double xPrev, yPrev;
-	glfwGetCursorPos(window.getWindow(), &xPrev, &yPrev);
+	glfwGetCursorPos(window, &xPrev, &yPrev);
 
 	float sunTheta = 0;
 
 	while (!window.shouldClose()) {
-		window.pollEvents();
+		glfwPollEvents();
 
 		{// Event Handling
 		glm::vec3 movement = {0.0f, 0.0f, 0.0f};
@@ -200,20 +168,52 @@ int main() {
 		}
 		}
 
-		camera.aspect = ifr.getRenderTargetAspect();
+		camera.aspect = frameResources.getRenderTargetAspect();
 		glm::mat4 mvp = camera.viewProjection();
 
 		glm::vec3 sun = {0.0f, glm::sin(glm::radians(sunTheta)), glm::cos(glm::radians(sunTheta))};	
 
-		// Rendering
-		swapchain.beginRendering();
-		ove::CommandBuffer commandBuffer = ifr.getCommandBuffer();
+		{// Rendering
+		auto &frame = frameResources.acquireNextFrame();
+		if (swapchain.acquireImage(frame.acquire)) {
+			frameResources.changeRenderTargetSize(window.getFramebufferExtent());
+		}
+		auto &swapchainImage = swapchain.getCurrentSwapchainImage();
 
-		commandBuffer->bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
+		frame.command.imageMemoryBarrier(
+			swapchainImage.image,
+			{}, vk::AccessFlagBits::eColorAttachmentWrite,
+			vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
+			{
+				vk::ImageAspectFlagBits::eColor,
+				0, 1,
+				0, 1
+			},
+			vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eColorAttachmentOutput
+		);
+
+		auto a = window.getFramebufferExtent();
+		auto b = frameResources.getRenderTargetSize();
+
+		if (a.width != b.width || a.height != b.height) {
+			oslWarn << a.width << ", " << a.height << " " << b.width << ", " << b.height;
+		}
+
+		frame.command.beginBasicRendering(
+			frameResources.getRenderTargetSize(),
+			frame.renderTarget.getView(),
+			frame.depthBuffer.getView(),
+			swapchainImage.view
+		);
+		frame.command.setViewportAndScissor(frameResources.getRenderTargetSize());
+
+		// oslDebug << frame.renderTarget.getView() << frame.depthBuffer.getView() << swapchainImage.view;
+
+		frame.command->bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
 		vk::DeviceSize offsets[1] = {0};
-		commandBuffer.bindVertexBuffers(0, 1, &vertBuff, offsets);
-		commandBuffer->bindIndexBuffer(indBuff.getBuffer(), 0, vk::IndexType::eUint32);
-		commandBuffer->pushConstants(layout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
+		frame.command.bindVertexBuffers(0, 1, &vertBuff, offsets);
+		frame.command->bindIndexBuffer(indBuff.getBuffer(), 0, vk::IndexType::eUint32);
+		frame.command->pushConstants(layout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
 		struct {
 			glm::vec3 sun;
 			float pad0;
@@ -222,10 +222,40 @@ int main() {
 		} tmp;
 		tmp.sun = sun;
 		tmp.camPos = camera.pos;
-		commandBuffer->pushConstants(layout, vk::ShaderStageFlagBits::eFragment, 64, sizeof(tmp), &tmp);
-		commandBuffer->drawIndexed(indicesCount, 1, 0, 0, 0);
+		frame.command->pushConstants(layout, vk::ShaderStageFlagBits::eFragment, 64, sizeof(tmp), &tmp);
+		frame.command->drawIndexed(indicesCount, 1, 0, 0, 0);
 
-		swapchain.endRendering();
+		// End dynamic rendering
+		frame.command->endRendering();
+
+		// Image layout transition
+		frame.command.imageMemoryBarrier(
+			swapchainImage.image,
+			vk::AccessFlagBits::eColorAttachmentWrite, {},
+			vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::ePresentSrcKHR,
+			{
+				vk::ImageAspectFlagBits::eColor,
+				0, 1,
+				0, 1
+			},
+			vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eBottomOfPipe
+		);
+
+		// Submit command buffer to the graphics queue
+		frame.command->end();
+		const vk::Semaphore waitSemaphores[] = {frame.acquire};
+		const vk::PipelineStageFlags waitDstStageMask[] = {vk::PipelineStageFlagBits::eColorAttachmentOutput};
+		const vk::Semaphore signalSemaphores[] = {swapchain.getCurrentSubmitSemaphore()};
+		frame.command.submit(
+			1, waitSemaphores, waitDstStageMask,
+			1, signalSemaphores,
+			frame.inFlight
+		);
+
+		if (swapchain.present()) {
+			frameResources.changeRenderTargetSize(window.getFramebufferExtent());
+		}
+		}
 	}
 
 	device.waitUntilIdle();
@@ -240,9 +270,7 @@ void key_callback(
 	int action,
 	int mods
 ) {
-	(void)window;
-	(void)scancode;
-	(void)mods;
+	(void)window; (void)scancode; (void)mods;
 
 	if (action == GLFW_RELEASE && key == GLFW_KEY_ESCAPE) {
 		doMouseInput = !doMouseInput;

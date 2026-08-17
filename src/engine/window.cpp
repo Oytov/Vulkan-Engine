@@ -51,23 +51,30 @@ GLFWContext::~GLFWContext() {
 }
 
 
-Window::Window(int width, int height, const char *title) {
+Window::Window(vk::Extent2D size, const char *title) {
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
-	window = glfwCreateWindow(width, height, title, nullptr, nullptr);
+	window = glfwCreateWindow(size.width, size.height, title, nullptr, nullptr);
 	if (window == nullptr) {
 		throw std::runtime_error("GLFW window creation failed");
 	}
+	glfwSetWindowUserPointer(window, static_cast<void*>(this));
+	glfwSetFramebufferSizeCallback(window, resize_callback);
 
+	glfwGetFramebufferSize(window, reinterpret_cast<int*>(&size.width), reinterpret_cast<int*>(&size.height));
+	frameBufferExtent = size;
 
-	VkSurfaceKHR temp;
-	if (glfwCreateWindowSurface(global::pInstance->getInstance(), window, (const VkAllocationCallbacks*)vulkanAllocator, &temp) != VK_SUCCESS) {
+	vk::Result res = static_cast<vk::Result>(glfwCreateWindowSurface(
+		global::pInstance->getInstance(),
+		window,
+		reinterpret_cast<const VkAllocationCallbacks*>(vulkanAllocator),
+		reinterpret_cast<VkSurfaceKHR*>(&surface)
+	));
+	if (res != vk::Result::eSuccess) {
 		glfwDestroyWindow(window);
-		throw std::runtime_error("GLFW window surface creation failed");
+		throw vk::SystemError(res, "glfwCreateWindowSurface()");
 	}
-
-	surface = vk::SurfaceKHR(temp);
 
 	oslInfo << "Window '" << title << "' created";
 }
@@ -79,29 +86,20 @@ Window::~Window() {
 }
 
 
-vk::Extent2D Window::getFramebufferExtent(void) const {
-	int width, height;
-	glfwGetFramebufferSize(window, &width, &height);
-	return vk::Extent2D(width, height);
-}
-
-
-bool Window::shouldClose(void) const {
-	return glfwWindowShouldClose(window);
-}
-
-
-void Window::waitUntilRestored(bool pollEvents) const {
-	vk::Extent2D extent = getFramebufferExtent();
-
-	while (extent.width == 0 || extent.height == 0) {
-		if (pollEvents) glfwWaitEvents();
-		extent = getFramebufferExtent();
+void Window::waitUntilRestored(void) const {
+	if (global::pGlfwContext->onMainThread()) {
+		while (isMinimised()) {
+			glfwWaitEvents();
+		}
+	}
+	else {
+		std::unique_lock<std::mutex> lock(mtx);
+		cv.wait(lock, [this] { return !isMinimised(); });
 	}
 }
 
-void Window::pollEvents(void) const {
-	glfwPollEvents();
-}
+// void Window::pollEvents(void) const {
+// 	glfwPollEvents();
+// }
 
 }

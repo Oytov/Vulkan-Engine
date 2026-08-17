@@ -2,52 +2,48 @@
 #define ove_frameResources_hpp
 #include "ove/allocator.hpp"
 #include "ove/executionObjects.hpp"
+#include "ove/resourceObjects.hpp"
 
 #include <vulkan/vulkan.hpp>
 
 namespace ove
 {
 
-class FrameResourceManager;
-
 namespace internal
 {
+	/**
+	* @brief Stores in flight resources required by a single frame.
+	*/
+	class FrameResources {
+	private:
+		ove::CommandPool *pCommandPool = nullptr;
+		ove::Allocator *pAllocator = nullptr;
 
-/**
-* @brief Stores in flight resources required by a single frame.
-*/
-class FrameResources {
-private:
-	ove::CommandPool *pCommandPool = nullptr;
-	ove::Allocator *pAllocator = nullptr;
+		void transitionLayouts(void);
 
-	void createDepthBuffer(vk::Extent2D renderTargetSize);
+	public:
+		ove::Fence inFlight;								///< In flight fence
+		ove::Semaphore acquire;								///< Image acquire semaphore
+		ove::CommandBuffer command;							///< Current command buffer
+		Texture depthBuffer;								///< Depth buffer
+		Texture renderTarget;
 
-	void changeRenderTargetSize(vk::Extent2D renderTargetSize);
+		FrameResources(
+			ove::CommandPool &commandPool,
+			ove::Allocator &allocator,
+			vk::Extent2D renderTargetSize
+		);
+		~FrameResources();
 
-	friend class ove::FrameResourceManager;
+		// Delete copy operators for RAII
+		FrameResources(const FrameResources&) = delete;
+		FrameResources& operator=(const FrameResources&) = delete;
 
-public:
-	ove::Fence inFlight;								///< In flight fence
-	ove::Semaphore acquire;								///< Image acquire semaphore
-	ove::CommandBuffer command;							///< Current command buffer
-	Texture depthBuffer;								///< Depth buffer
-	Texture renderTarget;
+		// Move constructor
+		FrameResources(FrameResources&& other) noexcept;
 
-	FrameResources(
-		ove::CommandPool &commandPool,
-		ove::Allocator &allocator,
-		vk::Extent2D renderTargetSize
-	);
-	~FrameResources();
-
-	// Delete copy operators for RAII
-	FrameResources(const FrameResources&) = delete;
-	FrameResources& operator=(const FrameResources&) = delete;
-
-	// Move constructor
-	FrameResources(FrameResources&& other) noexcept;
-};
+		void changeRenderTargetSize(vk::Extent2D renderTargetSize);
+	};
 
 }
 
@@ -73,12 +69,10 @@ public:
 	FrameResourceManager(
 		Allocator &allocator,
 		uint32_t numFramesInFlight,
-		vk::Extent2D renderTargetSize
+		vk::Extent2D renderTargetSize,
+		vk::Extent2D maximumRenderTargetSize
 	);
 
-	/**
-	 * @brief Destructs an ove::FrameResourceManager.
-	 */
 	~FrameResourceManager() = default;
 
 	// Delete copy operators for RAII
@@ -87,30 +81,13 @@ public:
 
 	void waitUntilIdle(void) const;
 
-	/**
-	 * @brief Gets the current acquire semaphore.
-	 */
-	/**
-	 * @brief Gets the current in flight fence.
-	 */
-	/**
-	 * @brief Gets the current command buffer.
-	 */
-	vk::Semaphore getAcquireSemaphore(void) const {return frameResources[currentFrameIndex].acquire;}
-	vk::Fence getInFlightFence(void) const {return frameResources[currentFrameIndex].inFlight;}
-	ove::CommandBuffer getCommandBuffer(void) const {return frameResources[currentFrameIndex].command;}
-	const Texture &getDepthBuffer(void) const {return frameResources[currentFrameIndex].depthBuffer;}
+	const internal::FrameResources &acquireNextFrame(void);
 
-	const internal::FrameResources &getCurrentFrameResources(void) const { return frameResources[currentFrameIndex]; }
+	const internal::FrameResources &getCurrentFrame(void) const { return frameResources[currentFrameIndex]; }
 
-	vk::Extent2D getRenderTargetSize(void) const {return renderTargetSize;}
+	vk::Extent2D getRenderTargetSize(void) const { return renderTargetSize; }
 
 	float getRenderTargetAspect(void) const {return static_cast<float>(renderTargetSize.width) / renderTargetSize.height;}
-
-	/**
-	 * @brief Increments the current frame in flight index.
-	 */
-	void incrementFrameIndex(void) {currentFrameIndex = (currentFrameIndex + 1) % maxFramesInFlight;}
 
 	/**
 	 * @brief Changes the maximum number of frames in flight and manages resources.

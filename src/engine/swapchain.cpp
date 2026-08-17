@@ -7,6 +7,8 @@
 namespace ove
 {
 
+static constexpr int maxSwapchainRecreateAttempts = 5;
+
 namespace internal
 {
 bool chooseSwapchainDetails(
@@ -15,7 +17,7 @@ bool chooseSwapchainDetails(
 	uint32_t numSwapchainImages,
 	vk::PresentModeKHR preferredPresentMode,
 	SwapchainDetails *pSwapchainDetails
-) {
+) noexcept {
 	{// Surface capabilities
 	vk::SurfaceCapabilitiesKHR surfaceCapabilities;
 	try {
@@ -28,20 +30,16 @@ bool chooseSwapchainDetails(
 	}
 
 	{// Surface formats
-	std::vector<vk::SurfaceFormatKHR> surfaceFormats;
-	try {
-		surfaceFormats = device.getSurfaceFormatsKHR(window.getSurface());
-	} catch (std::exception const &e) {
-		return false;
-	}
-	
+	uint32_t count;
+	vk::Result res = device.getSurfaceFormatsKHR(window.getSurface(), &count, nullptr);
+	if (!(res == vk::Result::eSuccess || res == vk::Result::eIncomplete)) return false;
+
+	std::vector<vk::SurfaceFormatKHR> surfaceFormats(count);
+	res = device.getSurfaceFormatsKHR(window.getSurface(), &count, surfaceFormats.data());
+	if (!(res == vk::Result::eSuccess || res == vk::Result::eIncomplete)) return false;
+
 	bool found = false;
 	for (auto &i : surfaceFormats) {
-		// oslDebug << "Surface format: " << static_cast<int>(i.format);
-		if (i.format == vk::Format::eR8G8B8A8Srgb && i.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
-			oslDebug << "Found an RGB format";
-		}
-
 		if (i.format == vk::Format::eB8G8R8A8Srgb && i.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
 			pSwapchainDetails->format = i;
 			found = true;
@@ -97,6 +95,35 @@ bool chooseSwapchainDetails(
 }
 }
 
+static vk::ImageView createSwapchainImageView(vk::Image swapchainImage, vk::Format format) {
+	return logicalDevice.createImageView(
+		{
+			{},
+			swapchainImage,
+			vk::ImageViewType::e2D,
+			format,
+			{},
+			{
+				vk::ImageAspectFlagBits::eColor,
+				0, 1,
+				0, 1
+			}
+		},
+		vulkanAllocator
+	);
+}
+
+
+void SwapchainImage::_move(SwapchainImage &other) noexcept {
+	image = other.image;
+	view  = other.view;
+	other.image = VK_NULL_HANDLE;
+	other.view  = VK_NULL_HANDLE;
+}
+
+void SwapchainImage::_destroy(void) noexcept {
+	if (view != VK_NULL_HANDLE) logicalDevice.destroyImageView(view, vulkanAllocator);
+}
 
 void Swapchain::_createSwapchain(
 	uint32_t numSwapchainImages,
@@ -110,259 +137,146 @@ void Swapchain::_createSwapchain(
 	uint32_t queueFamilyIndexCount;
 	vk::SharingMode sharingMode = global::pDevice->getGPUResourceSharingMode(&queueFamilyIndexCount, &pQueueFamilyIndices);
 
-	vk::SwapchainCreateInfoKHR createInfo {
-		{},
-		window.getSurface(),
-		details.swapchainImagesCount,
-		details.format.format,
-		details.format.colorSpace,
-		details.extent,
-		1,
-		vk::ImageUsageFlagBits::eColorAttachment,
-		sharingMode,
-		queueFamilyIndexCount, pQueueFamilyIndices,
-		details.surfaceCapabilities.currentTransform,
-		vk::CompositeAlphaFlagBitsKHR::eOpaque,
-		details.presentMode,
-		vk::True,
-		oldSwapchain
-	};
-
-	if (logicalDevice.createSwapchainKHR(&createInfo, vulkanAllocator, &swapchain) != vk::Result::eSuccess) {
-		throw std::runtime_error("Swapchain creation failed");
-	}
-	}
-
-	{// Images and image views
-	images = logicalDevice.getSwapchainImagesKHR(swapchain);
-	details.swapchainImagesCount = images.size();
-	views.resize(images.size());
-
-	for (size_t i = 0; i < images.size(); i++) {
-		vk::ImageViewCreateInfo createInfo {
+	swapchain = logicalDevice.createSwapchainKHR(
+		{
 			{},
-			images[i],
-			vk::ImageViewType::e2D,
+			window.getSurface(),
+			details.swapchainImagesCount,
 			details.format.format,
-			{},
-			{
-				vk::ImageAspectFlagBits::eColor,
-				0, 1,
-				0, 1
-			}
-		};
-
-		if (logicalDevice.createImageView(&createInfo, vulkanAllocator, &views[i]) != vk::Result::eSuccess) {
-			throw std::runtime_error("Swapchain image views creation failed");
-		}
-	}
-	}
-
-	{// Submit semaphores
-	// More semaphores are required
-	while (details.swapchainImagesCount > submitSemaphores.size()) {
-		submitSemaphores.push_back(logicalDevice.createSemaphore(vk::SemaphoreCreateInfo{}, vulkanAllocator));
+			details.format.colorSpace,
+			details.extent,
+			1,
+			vk::ImageUsageFlagBits::eColorAttachment,
+			sharingMode,
+			queueFamilyIndexCount, pQueueFamilyIndices,
+			details.surfaceCapabilities.currentTransform,
+			vk::CompositeAlphaFlagBitsKHR::eOpaque,
+			details.presentMode,
+			vk::True,
+			oldSwapchain
+		},
+		vulkanAllocator
+	);
 	}
 
-	// Less semaphores are required
-	while (details.swapchainImagesCount < submitSemaphores.size()) {
-		logicalDevice.destroySemaphore(submitSemaphores.back(), vulkanAllocator);
-		submitSemaphores.pop_back();
+	vk::Image *images = nullptr;
+	{// Swapchain Images
+	vk::Result res = logicalDevice.getSwapchainImagesKHR(swapchain, &details.swapchainImagesCount, nullptr);
+	if (res != vk::Result::eSuccess) {
+		throw vk::SystemError(res, "logicalDevice.getSwapchainImagesKHR()");
+	}
+
+	images = OVE_ALLOCA(vk::Image, details.swapchainImagesCount);
+
+	res = logicalDevice.getSwapchainImagesKHR(swapchain, &details.swapchainImagesCount, images);
+	if (res != vk::Result::eSuccess) {
+		throw vk::SystemError(res, "logicalDevice.getSwapchainImagesKHR()");
 	}
 	}
+
+	{// Create image views and add the image and its views to the vector
+	swapchainImages.clear();
+	for (size_t i = 0; i < details.swapchainImagesCount; i++) {
+		swapchainImages.emplace_back(
+			images[i],
+			createSwapchainImageView(images[i], details.format.format)
+		);
+	}
+	}
+
+	// Submit semaphores
+	submitSemaphores.resize(details.swapchainImagesCount);
 }
 
 
-Swapchain::Swapchain(
-	const Window &window,
-	uint32_t numSwapchainImages,
-	uint32_t numFramesInFlight,
-	vk::PresentModeKHR preferredPresentMode,
-	Allocator &allocator
-) : window(window), inFlightResources(allocator, numFramesInFlight, window.getFramebufferExtent()) {
+Swapchain::Swapchain(const Window &window, uint32_t numSwapchainImages, vk::PresentModeKHR preferredPresentMode) : window(window) {
 	_createSwapchain(numSwapchainImages, preferredPresentMode, VK_NULL_HANDLE);
 	oslInfo << "Swapchain created";
 }
 
 
 Swapchain::~Swapchain() {
-	for (auto &i : submitSemaphores) {
-		logicalDevice.destroySemaphore(i, vulkanAllocator);
-	}
-
-	for (auto &i : views) {
-		logicalDevice.destroyImageView(i, vulkanAllocator);
-	}
-
 	logicalDevice.destroySwapchainKHR(swapchain, vulkanAllocator);
 }
 
 
-void Swapchain::recreate(
-	uint32_t numSwapchainImages,
-	vk::PresentModeKHR preferredPresentMode
-) {
-	window.waitUntilRestored(global::pGlfwContext->onMainThread());
-
+void Swapchain::recreate() {
+	window.waitUntilRestored();
 	logicalDevice.waitIdle();
-
-	// Cleanup
-	for (auto &i : views) {
-		logicalDevice.destroyImageView(i, vulkanAllocator);
-	}
 
 	vk::SwapchainKHR oldSwapchain = swapchain;
 
-	_createSwapchain(numSwapchainImages, preferredPresentMode, oldSwapchain);
+	_createSwapchain(details.swapchainImagesCount, details.presentMode, oldSwapchain);
 
 	logicalDevice.destroySwapchainKHR(oldSwapchain, vulkanAllocator);
 
-	inFlightResources.changeRenderTargetSize(window.getFramebufferExtent());
-
-	// auto t = window.getFramebufferExtent();
-	// oslDebug << "Swapchain details: " << details.extent.width << ", " << details.extent.height;
-	// oslDebug << "Framebuffer: " << t.width << ", " << t.height;
+	// inFlightResources.changeRenderTargetSize(window.getFramebufferExtent());
 }
 
 
-void Swapchain::beginRendering(void) {
-	// Minimising causing viewport set to size (0, 0). This started happening randomly one day, some bs happening here TODO
-	// window.waitUntilRestored(global::pGlfwContext->onMainThread());
+vk::Result Swapchain::tryAcquireImage(vk::Semaphore acquireSemaphore) {
+	vk::Result res = logicalDevice.acquireNextImageKHR(swapchain, UINT64_MAX, acquireSemaphore, VK_NULL_HANDLE, &swapchainImageIndex);
 
-	ove::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
-
-	{// Acquire frame resources and swapchain image
-	if (logicalDevice.waitForFences(inFlightResources.getInFlightFence(), vk::True, UINT64_MAX) != vk::Result::eSuccess) {
-		throw std::runtime_error("Acquiring frame fence failed");
+	switch (res) {
+	case vk::Result::eSuccess:
+	case vk::Result::eSuboptimalKHR:
+	case vk::Result::eErrorOutOfDateKHR:
+		return res;
+	default:
+		throw vk::SystemError(res, "logicalDevice.acquireNextImageKHR()");
 	}
-	logicalDevice.resetFences(inFlightResources.getInFlightFence());
+}
 
+bool Swapchain::acquireImage(vk::Semaphore acquireSemaphore) {
+	bool recreated = false;
 	vk::Result res;
-	while ( (res = logicalDevice.acquireNextImageKHR(
-		swapchain,
-		UINT64_MAX,
-		inFlightResources.getAcquireSemaphore(),
-		VK_NULL_HANDLE,
-		&swapchainImageIndex
-	)) != vk::Result::eSuccess ) {
-		if (res == vk::Result::eSuboptimalKHR || res == vk::Result::eErrorOutOfDateKHR) {
-			recreate(details.swapchainImagesCount, details.presentMode);
-			std::cout << "Recreated swapchain in beginRendering()\n";
+	for (
+		int i = 1;
+		(res = tryAcquireImage(acquireSemaphore)) == vk::Result::eErrorOutOfDateKHR;
+		i++
+	) {
+		// Some issue as too many swapchain recreation attempts
+		if (i > maxSwapchainRecreateAttempts) {
+			throw std::runtime_error("Attempted too many swapchain recreations in one Swapchain::acquireImage() call");
 		}
-		else {
-			throw std::runtime_error("acquireNextImageKHR() failed");
+
+		// Recreate swapchain
+		recreate();
+		recreated = true;
+		oslDebug << "Recreated swapchain in Swapchain::acquireImage()";
+
+		// Suspicious amount of swapchain recreations
+		if (i > 1) {
+			oslWarn << "Recreated swapchain " << i << " times in one Swapchain::acquireImage() call";
 		}
 	}
 
-	commandBuffer->reset();
-	commandBuffer->begin(vk::CommandBufferBeginInfo{});
-	}
-
-	{// Image layout transition
-	vk::Image swapchainImage = images[swapchainImageIndex];
-
-	vk::ImageMemoryBarrier barrier {
-		{}, vk::AccessFlagBits::eColorAttachmentWrite,
-		vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
-		VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-		swapchainImage,
-		{
-			vk::ImageAspectFlagBits::eColor,
-			0, 1,
-			0, 1
-		}
-	};
-
-	commandBuffer->pipelineBarrier(
-		vk::PipelineStageFlagBits::eTopOfPipe,
-		vk::PipelineStageFlagBits::eColorAttachmentOutput,
-		{},
-		0, nullptr,
-		0, nullptr,
-		1, &barrier
-	);
-	}
-
-	commandBuffer.beginBasicRendering(
-		details.extent,
-		inFlightResources.getCurrentFrameResources().renderTarget.getView(),
-		inFlightResources.getDepthBuffer().getView(),
-		views[swapchainImageIndex]
-	);
-
-	commandBuffer.setViewportAndScissor(details.extent);
+	return recreated;
 }
 
-
-bool Swapchain::endRendering(void) {
-	ove::CommandBuffer commandBuffer = inFlightResources.getCommandBuffer();
-
-	// End dynamic rendering
-	commandBuffer->endRendering();
-
-	{// Image layout transition
-	vk::Image swapchainImage = images[swapchainImageIndex];
-
-	vk::ImageMemoryBarrier barrier {
-		vk::AccessFlagBits::eColorAttachmentWrite, {},
-		vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::ePresentSrcKHR,
-		VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-		swapchainImage,
-		{
-			vk::ImageAspectFlagBits::eColor,
-			0, 1,
-			0, 1
-		}
-	};
-
-	commandBuffer->pipelineBarrier(
-		vk::PipelineStageFlagBits::eColorAttachmentOutput,
-		vk::PipelineStageFlagBits::eBottomOfPipe,
-		{},
-		0, nullptr,
-		0, nullptr,
-		1, &barrier
-	);
-	}
-
-	{// Submit command buffer to the graphics queue
-	commandBuffer->end();
-
-	vk::Semaphore waitSemaphore = inFlightResources.getAcquireSemaphore();
-	vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-	vk::Semaphore signalSemaphore = submitSemaphores[swapchainImageIndex];
-	commandBuffer.submit(
-		&waitSemaphore, &waitStage,
-		&signalSemaphore,
-		inFlightResources.getInFlightFence()
-	);
-	}
-
-	// Increment frame index
-	inFlightResources.incrementFrameIndex();
-
-	{// Present the swapchain image
-	vk::Semaphore waitSemaphores[] = {submitSemaphores[swapchainImageIndex]};
+bool Swapchain::present(void) {
+	const vk::Semaphore waitSemaphores[] = {getCurrentSubmitSemaphore()};
 
 	vk::PresentInfoKHR presentInfo {
 		1, waitSemaphores,
 		1, &swapchain, &swapchainImageIndex
 	};
-
 	vk::Result res = global::pDevice->presentQueue.presentKHR(&presentInfo);
-	if (res == vk::Result::eSuccess || res == vk::Result::eSuboptimalKHR) {
+
+	// Recreate
+	if (res == vk::Result::eSuboptimalKHR || res == vk::Result::eErrorOutOfDateKHR) {
+		recreate();
+		oslDebug << "Recreated swapchain in Swapchain::present()";
 		return true;
 	}
-	else if (res == vk::Result::eErrorOutOfDateKHR) {
-		recreate(details.swapchainImagesCount, details.presentMode);
-		std::cout << "Recreated swapchain in endRendering()\n";
-	}
-	else {
-		throw std::runtime_error("presentKHR() failed.");
-	}
+
+	// Success
+	if (res == vk::Result::eSuccess) {
+		return false;
 	}
 
-	return false;
+	throw vk::SystemError(res, "presentQueue.presentKHR()");
 }
+
 
 }

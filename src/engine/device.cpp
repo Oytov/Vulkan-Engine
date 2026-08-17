@@ -17,7 +17,6 @@
 
 namespace ove
 {
-
 // Todo: take this as user input
 std::vector<const char*> requiredExtensions = {vk::KHRSwapchainExtensionName};
 std::vector<const char*> optionalExtensions = {};
@@ -182,8 +181,6 @@ static DeviceComparison choosePhysicalDevice(const std::vector<DeviceComparison>
 
 		if (properties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu) {
 			oslVerbose << "Chosen GPU: " << properties.deviceName.data();
-			oslVerbose << "framebufferColorSampleCounts: " << static_cast<uint32_t>(properties.limits.framebufferColorSampleCounts);
-			oslVerbose << "framebufferDepthSampleCounts: " << static_cast<uint32_t>(properties.limits.framebufferDepthSampleCounts);
 			return i;
 		}
 	}
@@ -285,7 +282,7 @@ Device::Device(
 	{// Choose physical device
 	std::vector<DeviceComparison> validDevices;
 	std::vector<vk::PhysicalDevice> physicalDevices = global::pInstance->getInstance().enumeratePhysicalDevices();
-	
+
 	// Iterate through all devices
 	for (auto &device : physicalDevices) {
 		// Extensions
@@ -373,6 +370,23 @@ Device::Device(
 	queueFamilyIndicesGPUResource[1] = transferQueueFamily;
 	}
 
+	{// Depth format
+	depthFormat = findBestDepthFormat();
+	if (depthFormat == vk::Format::eUndefined) {
+		throw std::runtime_error("No suitable depth format found");
+	}
+	}
+
+	{// Print memory types
+	auto memProps = physicalDevice.getMemoryProperties();
+	for (size_t i = 0; i < memProps.memoryTypeCount; i++) {
+		oslVerbose << "Memory Type[" << i << "]; flags: " << vk::to_string(memProps.memoryTypes[i].propertyFlags);
+	}
+	}
+
+	properties = physicalDevice.getProperties();
+
+	oslInfo << "Logical device created";
 	global::pDevice = this;
 }
 
@@ -393,6 +407,27 @@ vk::SharingMode Device::getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCou
 		*ppQueueFamilyIndices = queueFamilyIndicesGPUResource;
 		return vk::SharingMode::eConcurrent;
 	}
+}
+
+vk::Format Device::findBestDepthFormat(bool requireStencil) noexcept {
+	constexpr std::array candidates = {
+		vk::Format::eD32Sfloat,
+		vk::Format::eD32SfloatS8Uint,
+		vk::Format::eD24UnormS8Uint,
+		vk::Format::eD16Unorm
+	};
+
+	for (auto format : candidates) {
+		const bool hasStencil = format == vk::Format::eD32SfloatS8Uint || format == vk::Format::eD24UnormS8Uint;
+		if (requireStencil && !hasStencil) continue;
+
+		const auto props = physicalDevice.getFormatProperties(format);
+
+		if (props.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment)
+			return format;
+	}
+
+	return vk::Format::eUndefined;
 }
 
 namespace global

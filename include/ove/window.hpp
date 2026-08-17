@@ -1,7 +1,8 @@
 #ifndef ove_window_hpp
 #define ove_window_hpp
-
 #include <thread>
+#include <mutex>
+#include <condition_variable>
 
 #include <vulkan/vulkan.hpp>
 
@@ -44,24 +45,35 @@ class GLFWContext {
  * Handles a GLFW window and its vulkan surface.
  */
 class Window {
-	private:
+private:
 	GLFWwindow *window;
 	vk::SurfaceKHR surface;
 
-	public:
+	mutable std::mutex mtx;
+	mutable std::condition_variable cv;
+	vk::Extent2D frameBufferExtent;
+
+	static void resize_callback(GLFWwindow *window, int width, int height) {
+		Window *self = reinterpret_cast<Window*>(glfwGetWindowUserPointer(window));
+
+		std::lock_guard<std::mutex> lock(self->mtx);
+		self->frameBufferExtent = vk::Extent2D(width, height);
+		self->cv.notify_all();
+	}
+
+public:
 	/**
-	 * @brief Constructs an ove::Window.
+	 * @brief Constructs an ove::Window
 	 *
-	 * @param[in]	width		Window width
-	 * @param[in]	height		Window height
-	 * @param[in]	title		Window title
+	 * @param[in]	size	Window size
+	 * @param[in]	title	Window title
 	 *
-	 * @note Only to be called from the main thread.
+	 * @thread_safety Only main thread
 	 */
-	Window(int width, int height, const char *title);
+	Window(vk::Extent2D size, const char *title);
 
 	/**
-	 * @brief Destructs an ove::Window.
+	 * @brief Destructs an ove::Window
 	 */
 	~Window();
 
@@ -70,39 +82,55 @@ class Window {
 	Window& operator=(const Window&) = delete;
 
 	/**
-	 * @brief Returns the associated GLFWwindow handle.
+	 * @brief Returns the associated GLFWwindow handle
 	 *
-	 * @return GLFWwindow* handle.
+	 * @return GLFWwindow* handle
 	 */
 	GLFWwindow *getWindow(void) const { return window; }
 
 	/**
-	 * @brief Returns the associated vulkan surface handle.
+	 * @brief Implicit cast to GLFWwindow handle
+	 */
+	operator GLFWwindow*() const { return getWindow(); }
+
+	/**
+	 * @brief Returns the associated vulkan surface handle
 	 *
-	 * @return vk::SurfaceKHR handle.
+	 * @return vk::SurfaceKHR handle
 	 */
 	vk::SurfaceKHR getSurface(void) const { return surface; }
 
 	/**
-	 * @brief Returns the size of the window.
+	 * @brief Returns the size of the window
 	 *
-	 * @return vk::Extent2D dimensions.
+	 * @return vk::Extent2D dimensions
+	 *
+	 * @thread_safety Any thread
 	 */
-	vk::Extent2D getFramebufferExtent(void) const;
+	vk::Extent2D getFramebufferExtent(void) const { std::lock_guard<std::mutex> lock(mtx); return frameBufferExtent; }
 
 	/**
-	 * @brief Returns whether the window should close.
+	 * @brief Returns if the window is minimised
 	 *
-	 * @return boolean.
+	 * @thread_safety Any thread
 	 */
-	bool shouldClose(void) const;
+	bool isMinimised(void) const { auto extent = getFramebufferExtent(); return extent.width == 0 || extent.height == 0; }
 
 	/**
-	 * @brief Waits until the window is restored.
+	 * @brief Returns whether the window should close
+	 *
+	 * @thread_safety Any thread
 	 */
-	void waitUntilRestored(bool pollEvents) const;
+	bool shouldClose(void) const { return glfwWindowShouldClose(window); }
 
-	void pollEvents(void) const;		// TODO: remove this
+	/**
+	 * @brief Waits until the window is restored, does not do event handling
+	 *
+	 * @thread_safety Any thread. Waits for events when called on the main thread
+	 */
+	void waitUntilRestored(void) const;
+
+	// void pollEvents(void) const;		// TODO: remove this
 };
 
 namespace global

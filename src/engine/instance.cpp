@@ -108,25 +108,25 @@ Instance::Instance(bool validationLayersEnabled) : validationLayersEnabled(valid
 	instanceFlags |= vk::InstanceCreateFlagBits::eEnumeratePortabilityKHR;
 #endif
 
-	vk::InstanceCreateInfo createInfo {
-		instanceFlags,
-		&appInfo,
-		enabledLayerCount, enabledLayerNames,
-		enabledExtensionCount, enabledExtensionNames,
-		pNext
-	};
-
-	if (vk::createInstance(&createInfo, vulkanAllocator, &instance) != vk::Result::eSuccess) {
-		throw std::runtime_error("Vulkan instance creation failed");
-	}
+	instance = vk::createInstance(
+		{
+			instanceFlags,
+			&appInfo,
+			enabledLayerCount, enabledLayerNames,
+			enabledExtensionCount, enabledExtensionNames,
+			pNext
+		},
+		vulkanAllocator
+	);
 
 	VULKAN_HPP_DEFAULT_DISPATCHER.init(instance);
 	}
 
 	if (validationLayersEnabled && instance.createDebugUtilsMessengerEXT(&debugMessengerCreateInfo, vulkanAllocator, &messenger) != vk::Result::eSuccess) {
-		throw std::runtime_error("Debug messenger creation failed");
+		oslError << "Failed to create debug utils messenger";
 	}
 
+	oslInfo << "Vulkan instance created";
 	global::pInstance = this;
 }
 

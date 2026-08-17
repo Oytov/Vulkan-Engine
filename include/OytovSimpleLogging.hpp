@@ -87,7 +87,6 @@ namespace osl
 #ifdef OSL_COLORFUL
 	#if defined(_WIN32) && !defined(OSL_DO_NOT_AUTO_INIT_COLOR_WINDOWS)
 		#include <cstdlib>
-		static char colorInit = 0;
 	#endif // _WIN32
 
 	#define oslVerbose if (OSL_VERBOSE); else osl::BaseLogger(std::cout, "[\033[1mVERBOSE\033[22m]",    OSL_FILE_NAME, OSL_LINE_NUMBER)
@@ -112,6 +111,7 @@ private:
 public:
 	BaseLogger(std::ostream& os, const char *logLevel, const char *fileName, long lineNum) : os_(os) {
 		#if defined(OSL_COLORFUL) && defined(_WIN32) && !defined(OSL_DO_NOT_AUTO_INIT_COLOR_WINDOWS)
+		static char colorInit = 0;
 		if (colorInit == 0) {
 			std::system("");
 			colorInit = 1;	

@@ -13,15 +13,10 @@ namespace ove
  * Wrapper that tracks a logical device, its queues, and its corresponding physical device.
  */
 class Device {
-private:
-	vk::Device			logicalDevice;
-	vk::PhysicalDevice	physicalDevice;
-
-	uint32_t queueFamilyIndicesGPUResource[2];
-
 public:
 	uint32_t graphicsQueueFamily, presentQueueFamily, transferQueueFamily;
 	vk::Queue graphicsQueue, presentQueue, transferQueue;
+	vk::Format depthFormat;
 
 	/**
 	 * @brief Constructs an ove::Device.
@@ -48,18 +43,19 @@ public:
 	// Getters
 
 	/**
-	 * @brief Returns a vulkan (logical) device handle.
-	 *
-	 * @return vk::Device handle.
+	 * @brief Returns a const reference to vk::Device (logical device)
 	 */
-	vk::Device getLogicalDevice(void) const {return logicalDevice;}
+	const vk::Device &getLogicalDevice(void) const noexcept { return logicalDevice; }
 
 	/**
-	 * @brief Returns a vulkan physical device handle.
-	 *
-	 * @return vk::PhysicalDevice handle.
+	 * @brief Returns a const reference to vk::PhysicalDevice
 	 */
-	vk::PhysicalDevice getPhysicalDevice(void) const {return physicalDevice;}
+	const vk::PhysicalDevice &getPhysicalDevice(void) const noexcept { return physicalDevice; }
+
+	/**
+	 * @brief Returns a const reference to the vk::PhysicalDeviceProperties
+	 */
+	const vk::PhysicalDeviceProperties &getPhysicalDeviceProps(void) const noexcept { return properties; }
 
 	/**
 	 * @brief Waits until device is idle
@@ -75,6 +71,15 @@ public:
 	 * @return Sharing mode for stuff like buffers and images.
 	 */
 	vk::SharingMode getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCount, const uint32_t **ppQueueFamilyIndices) const;
+
+private:
+	vk::Device			logicalDevice;
+	vk::PhysicalDevice	physicalDevice;
+	vk::PhysicalDeviceProperties properties;
+
+	uint32_t queueFamilyIndicesGPUResource[2];
+
+	vk::Format findBestDepthFormat(bool requireStencil = false) noexcept;
 };
 
 namespace global
