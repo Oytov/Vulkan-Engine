@@ -10,35 +10,35 @@ namespace ove
 
 namespace internal
 {
-/**
-* @brief Stores details about a swapchain.
-*/
-struct SwapchainDetails {
-	vk::SurfaceCapabilitiesKHR surfaceCapabilities;		///< Capabilities
-	vk::SurfaceFormatKHR format;						///< Format and colorspace
-	vk::PresentModeKHR presentMode;						///< Presentation mode
-	uint32_t swapchainImagesCount;						///< Swapchain image count
-	vk::Extent2D extent;								///< Framebuffer dimensions
-};
+	/**
+	 * @brief Stores details about a swapchain.
+	 */
+	struct SwapchainDetails {
+		vk::SurfaceCapabilitiesKHR surfaceCapabilities;		///< Capabilities
+		vk::SurfaceFormatKHR format;						///< Format and colorspace
+		vk::PresentModeKHR presentMode;						///< Presentation mode
+		uint32_t swapchainImagesCount;						///< Swapchain image count
+		vk::Extent2D extent;								///< Framebuffer dimensions
+	};
 
-/**
-* @brief Returns whether a swapchain is supported on the physical device.
-*
-* @param[in]	device					Vulkan physical device handle
-* @param[in]	window					const ove::Window handle
-* @param[in]	numSwapchainImages		Number of swapchain images
-* @param[in]	preferredPresentMode	Presentation mode
-* @param[out]	pSwapchainDetails		Pointer to a struct SwapchainDetails
-*
-* @return true if swapchain is supported and vice versa.
-*/
-bool chooseSwapchainDetails(
-	vk::PhysicalDevice device,
-	const Window &window,
-	uint32_t numSwapchainImages,
-	vk::PresentModeKHR preferredPresentMode,
-	SwapchainDetails *pSwapchainDetails
-) noexcept;
+	/**
+	 * @brief Returns whether a swapchain is supported on the physical device.
+	 *
+	 * @param[in]	device					Vulkan physical device handle
+	 * @param[in]	window					const ove::Window handle
+	 * @param[in]	numSwapchainImages		Number of swapchain images
+	 * @param[in]	preferredPresentMode	Presentation mode
+	 * @param[out]	pDetails		Pointer to a struct SwapchainDetails
+	 *
+	 * @return true if swapchain is supported and vice versa.
+	 */
+	bool chooseSwapchainDetails(
+		vk::PhysicalDevice device,
+		const Window &window,
+		uint32_t numSwapchainImages,
+		const vk::ArrayProxy<vk::PresentModeKHR> &preferredPresentModes,
+		SwapchainDetails *pDetails
+	);
 }
 
 
@@ -73,40 +73,26 @@ private:
 	void _destroy(void) noexcept;
 };
 
+constexpr std::array vsyncPresentModes = {vk::PresentModeKHR::eFifo};
+
+constexpr std::array noVsyncPresentModes = {vk::PresentModeKHR::eMailbox, vk::PresentModeKHR::eImmediate};
+
 class Swapchain {
-private:
-	const Window &window;
-
-	vk::SwapchainKHR swapchain;
-	internal::SwapchainDetails details;
-
-	uint32_t swapchainImageIndex = UINT32_MAX;
-	std::vector<ove::Semaphore> submitSemaphores;
-	std::vector<ove::SwapchainImage> swapchainImages;
-
-	/**
-	 * @brief Creates the resources for the swapchain instance.
-	 *
-	 * @param[in]	numSwapchainImages		Number of swapchain images
-	 * @param[in]	preferredPresentMode	Presentation mode
-	 * @param[in]	oldSwapchain			vk::SwapchainKHR handle
-	 */
-	void _createSwapchain(
-		uint32_t numSwapchainImages,
-		vk::PresentModeKHR preferredPresentMode,
-		vk::SwapchainKHR oldSwapchain
-	);
-
 public:
+	const internal::SwapchainDetails &details = _details;
+
 	/**
 	 * @brief Constructs an ove::Swapchain.
 	 *
 	 * @param[in]	window					const ove::Window reference
 	 * @param[in]	numSwapchainImages		Number of swapchain images
-	 * @param[in]	numFramesInFlight		Number of frames in flight
-	 * @param[in]	preferredPresentMode	Presentation mode
+	 * @param[in]	preferredPresentModes	Array proxy of preferred present modes in descending preference
 	 */
-	Swapchain(const Window &window, uint32_t numSwapchainImages, vk::PresentModeKHR preferredPresentMode);
+	Swapchain(
+		const Window &window,
+		uint32_t numSwapchainImages,
+		const vk::ArrayProxy<vk::PresentModeKHR> &preferredPresentModes = {}
+	);
 
 	/**
 	 * @brief Destructs an ove::Swapchain.
@@ -131,9 +117,31 @@ public:
 
 	vk::Semaphore getCurrentSubmitSemaphore(void) const noexcept { return submitSemaphores[swapchainImageIndex]; }
 
-	// Returns if the swapchain was recreated
+	// Returns true if the swapchain was recreated
 	bool present(void);
 
+private:
+	const Window &window;
+
+	vk::SwapchainKHR swapchain;
+	internal::SwapchainDetails _details;
+
+	uint32_t swapchainImageIndex = UINT32_MAX;
+	std::vector<ove::Semaphore> submitSemaphores;
+	std::vector<ove::SwapchainImage> swapchainImages;
+
+	/**
+	 * @brief Creates the resources for the swapchain instance.
+	 *
+	 * @param[in]	numSwapchainImages		Number of swapchain images
+	 * @param[in]	preferredPresentModes	Array proxy of preferred present modes in descending preference
+	 * @param[in]	oldSwapchain			vk::SwapchainKHR handle
+	 */
+	void construct(
+		uint32_t numSwapchainImages,
+		const vk::ArrayProxy<vk::PresentModeKHR> &preferredPresentModes,
+		vk::SwapchainKHR oldSwapchain
+	);
 };
 
 }

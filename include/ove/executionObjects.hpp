@@ -20,14 +20,14 @@ public:
 	/**
 	 * @brief Destructor
 	 */
-	~Fence();
+	~Fence() { destroy(); }
 
 	// Delete copy operators for RAII
 	Fence(const Fence&) = delete;
 	Fence& operator=(const Fence&) = delete;
 
 	// Move constructor
-	Fence(Fence&& other);
+	Fence(Fence&& other) { move(other); }
 
 	// Move assignment
 	Fence& operator=(Fence&& other);
@@ -44,8 +44,6 @@ public:
 
 	/**
 	 * @brief Reset this fence
-	 *
-	 * @note Will throw exceptions on errors
 	 */
 	void reset(void) const;
 
@@ -53,15 +51,11 @@ public:
 	 * @brief Wait on this fence
 	 *
 	 * @return If wait completed successfully
-	 *
-	 * @note Will throw exceptions on errors
 	 */
 	[[nodiscard]] bool wait(uint64_t timeout) const;
 
 	/**
 	 * @brief Wait indefinitely on this fence
-	 *
-	 * @note Will throw exceptions on errors
 	 */
 	void wait() const { (void)wait(UINT64_MAX); }
 
@@ -69,37 +63,37 @@ public:
 	 * @brief Wait on this fence, reset it if the wait succeeds
 	 *
 	 * @return If wait completed successfully
-	 *
-	 * @note Will throw exceptions on errors
 	 */
 	[[nodiscard]] bool waitAndReset(uint64_t timeout) const;
 
 	/**
 	 * @brief Wait indefinitely on this fence, then reset it
-	 *
-	 * @note Will throw exceptions on errors
 	 */
 	void waitAndReset() const { (void)waitAndReset(UINT64_MAX); }
 
 private:
 	vk::Fence fence = VK_NULL_HANDLE;
+
+	void move(Fence &other) noexcept;
+	void destroy(void) noexcept;
 };
 
 
 class Semaphore {
 public:
 	Semaphore(const vk::SemaphoreCreateInfo &createInfo = {});
-	~Semaphore();
+
+	~Semaphore() { destroy(); }
 
 	// Delete copy operators for RAII
 	Semaphore(const Semaphore&) = delete;
 	Semaphore& operator=(const Semaphore&) = delete;
 
 	// Move constructor
-	Semaphore(Semaphore&& other);
+	Semaphore(Semaphore&& other) { move(other); }
 
 	// Move assignment
-	Semaphore& operator=(Semaphore&&);
+	Semaphore& operator=(Semaphore&& other);
 
 	/**
 	 * @brief Implicit cast to vk::Semaphore
@@ -113,6 +107,9 @@ public:
 
 private:
 	vk::Semaphore sem = VK_NULL_HANDLE;
+
+	void move(Semaphore &other) noexcept;
+	void destroy(void) noexcept;
 };
 
 
@@ -126,14 +123,15 @@ class CommandBuffer;
 class CommandPool {
 public:
 	CommandPool(vk::CommandPoolCreateFlags flags, QueueFamily family);
-	~CommandPool();
+
+	~CommandPool() { destroy(); }
 	
 	// Delete copy operators for RAII
 	CommandPool(const CommandPool&) = delete;
 	CommandPool& operator=(const CommandPool&) = delete;
 
 	// Move constructor
-	CommandPool(CommandPool&& other);
+	CommandPool(CommandPool&& other) { move(other); }
 
 	// Move assignment
 	CommandPool& operator=(CommandPool&&);
@@ -168,6 +166,9 @@ private:
 	vk::Queue queue;
 	vk::CommandPoolCreateFlags flags;
 	vk::CommandPool pool = VK_NULL_HANDLE;
+
+	void move(CommandPool &other) noexcept;
+	void destroy(void) noexcept;
 };
 
 class CommandBuffer {
@@ -193,8 +194,6 @@ public:
 	 * @brief Submit this command buffer
 	 *
 	 * https://registry.khronos.org/vulkan/specs/latest/man/html/vkQueueSubmit.html
-	 *
-	 * @note Will throw exceptions on errors
 	 */	
 	void submit(
 		uint32_t waitSemaphoreCount,
@@ -209,8 +208,6 @@ public:
 	 * @brief Submit this command buffer
 	 *
 	 * @param[in]	fence	Fence to be signaled after command buffer completes execution
-	 *
-	 * @note Will throw exceptions on errors
 	 */	
 	void submit(vk::Fence fence) const { submit(0, nullptr, nullptr, 0, nullptr, fence); }
 

@@ -15,35 +15,21 @@ bool chooseSwapchainDetails(
 	vk::PhysicalDevice device,
 	const Window &window,
 	uint32_t numSwapchainImages,
-	vk::PresentModeKHR preferredPresentMode,
-	SwapchainDetails *pSwapchainDetails
-) noexcept {
-	{// Surface capabilities
-	vk::SurfaceCapabilitiesKHR surfaceCapabilities;
-	try {
-		surfaceCapabilities = device.getSurfaceCapabilitiesKHR(window.getSurface());
-	} catch (std::exception const &e) {
-		return false;
-	}
-
-	pSwapchainDetails->surfaceCapabilities = surfaceCapabilities;
-	}
+	const vk::ArrayProxy<vk::PresentModeKHR> &preferredPresentModes,
+	SwapchainDetails *pDetails
+) {
+	// Surface capabilities
+	pDetails->surfaceCapabilities = device.getSurfaceCapabilitiesKHR(window.getSurface());
 
 	{// Surface formats
-	uint32_t count;
-	vk::Result res = device.getSurfaceFormatsKHR(window.getSurface(), &count, nullptr);
-	if (!(res == vk::Result::eSuccess || res == vk::Result::eIncomplete)) return false;
-
-	std::vector<vk::SurfaceFormatKHR> surfaceFormats(count);
-	res = device.getSurfaceFormatsKHR(window.getSurface(), &count, surfaceFormats.data());
-	if (!(res == vk::Result::eSuccess || res == vk::Result::eIncomplete)) return false;
+	std::vector<vk::SurfaceFormatKHR> surfaceFormats = device.getSurfaceFormatsKHR(window.getSurface());
 
 	bool found = false;
 	for (auto &i : surfaceFormats) {
 		if (i.format == vk::Format::eB8G8R8A8Srgb && i.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
-			pSwapchainDetails->format = i;
+			pDetails->format = i;
 			found = true;
-			// break;
+			break;
 		}
 	}
 
@@ -53,41 +39,42 @@ bool chooseSwapchainDetails(
 	}
 
 	{// Present modes
-	std::vector<vk::PresentModeKHR> presentModes;
-	try {
-		presentModes = device.getSurfacePresentModesKHR(window.getSurface());
-	} catch (std::exception const &e) {
-		return false;
-	}
-	
-	pSwapchainDetails->presentMode = vk::PresentModeKHR::eFifo;
-	for (auto &i : presentModes) {
-		if (i == preferredPresentMode) {
-			pSwapchainDetails->presentMode = i;
-			break;
+	pDetails->presentMode = vk::PresentModeKHR::eFifo;
+	if (!preferredPresentModes.empty()) {
+		std::vector<vk::PresentModeKHR> presentModes = device.getSurfacePresentModesKHR(window.getSurface());
+
+		for (vk::PresentModeKHR preference : preferredPresentModes) {
+			oslDebug << "present mode preference: " << vk::to_string(preference);
+
+			if (std::find(presentModes.begin(), presentModes.end(), preference) != presentModes.end()) {
+				pDetails->presentMode = preference;
+				break;
+			}
 		}
 	}
 	}
 
 	{// Number of swapchain images
-	vk::SurfaceCapabilitiesKHR &surfaceCapabilities = pSwapchainDetails->surfaceCapabilities;
-	uint32_t minSwapchainImages = surfaceCapabilities.minImageCount;
-	uint32_t maxSwapchainImages = surfaceCapabilities.maxImageCount == 0 ? UINT32_MAX : surfaceCapabilities.maxImageCount;
-	pSwapchainDetails->swapchainImagesCount = std::clamp(numSwapchainImages, minSwapchainImages, maxSwapchainImages);
+	if (numSwapchainImages) {
+		const vk::SurfaceCapabilitiesKHR &surfaceCapabilities = pDetails->surfaceCapabilities;
+		uint32_t minSwapchainImages = surfaceCapabilities.minImageCount;
+		uint32_t maxSwapchainImages = surfaceCapabilities.maxImageCount == 0 ? UINT32_MAX : surfaceCapabilities.maxImageCount;
+		pDetails->swapchainImagesCount = std::clamp(numSwapchainImages, minSwapchainImages, maxSwapchainImages);
+	}
 	}
 
 	{// Swapchain extent
-	vk::Extent2D &currentExtent = pSwapchainDetails->surfaceCapabilities.currentExtent;
-	vk::Extent2D &minExtent = pSwapchainDetails->surfaceCapabilities.minImageExtent;
-	vk::Extent2D &maxExtent = pSwapchainDetails->surfaceCapabilities.maxImageExtent;
+	vk::Extent2D &currentExtent = pDetails->surfaceCapabilities.currentExtent;
+	vk::Extent2D &minExtent = pDetails->surfaceCapabilities.minImageExtent;
+	vk::Extent2D &maxExtent = pDetails->surfaceCapabilities.maxImageExtent;
 
 	if (currentExtent.width == UINT32_MAX) {
 		vk::Extent2D windowExtent = window.getFramebufferExtent();
-		pSwapchainDetails->extent.setWidth( std::clamp(windowExtent.width,  minExtent.width,  maxExtent.width));
-		pSwapchainDetails->extent.setHeight(std::clamp(windowExtent.height, minExtent.height, maxExtent.height));
+		pDetails->extent.setWidth( std::clamp(windowExtent.width,  minExtent.width,  maxExtent.width));
+		pDetails->extent.setHeight(std::clamp(windowExtent.height, minExtent.height, maxExtent.height));
 	}
 	else {
-		pSwapchainDetails->extent = currentExtent;
+		pDetails->extent = currentExtent;
 	}
 	}
 
@@ -125,17 +112,25 @@ void SwapchainImage::_destroy(void) noexcept {
 	if (view != VK_NULL_HANDLE) logicalDevice.destroyImageView(view, vulkanAllocator);
 }
 
-void Swapchain::_createSwapchain(
+
+void Swapchain::construct(
 	uint32_t numSwapchainImages,
-	vk::PresentModeKHR preferredPresentMode,
+	const vk::ArrayProxy<vk::PresentModeKHR> &preferredPresentModes,
 	vk::SwapchainKHR oldSwapchain
 ) {
 	{// Create Swapchain
-	internal::chooseSwapchainDetails(global::pDevice->getPhysicalDevice(), window, numSwapchainImages, preferredPresentMode, &details);
+	internal::chooseSwapchainDetails(
+		global::pDevice->getPhysicalDevice(),
+		window,
+		numSwapchainImages,
+		preferredPresentModes,
+		&_details
+	);
 
-	const uint32_t *pQueueFamilyIndices;
-	uint32_t queueFamilyIndexCount;
-	vk::SharingMode sharingMode = global::pDevice->getGPUResourceSharingMode(&queueFamilyIndexCount, &pQueueFamilyIndices);
+	std::array queueFamilyIndices = {global::pDevice->graphicsQueueFamily, global::pDevice->presentQueueFamily};
+	vk::SharingMode sharingMode = vk::SharingMode::eExclusive;
+	if (queueFamilyIndices[0] != queueFamilyIndices[1])
+	 	sharingMode = vk::SharingMode::eConcurrent;
 
 	swapchain = logicalDevice.createSwapchainKHR(
 		{
@@ -148,7 +143,7 @@ void Swapchain::_createSwapchain(
 			1,
 			vk::ImageUsageFlagBits::eColorAttachment,
 			sharingMode,
-			queueFamilyIndexCount, pQueueFamilyIndices,
+			queueFamilyIndices.size(), queueFamilyIndices.data(),
 			details.surfaceCapabilities.currentTransform,
 			vk::CompositeAlphaFlagBitsKHR::eOpaque,
 			details.presentMode,
@@ -159,28 +154,14 @@ void Swapchain::_createSwapchain(
 	);
 	}
 
-	vk::Image *images = nullptr;
-	{// Swapchain Images
-	vk::Result res = logicalDevice.getSwapchainImagesKHR(swapchain, &details.swapchainImagesCount, nullptr);
-	if (res != vk::Result::eSuccess) {
-		throw vk::SystemError(res, "logicalDevice.getSwapchainImagesKHR()");
-	}
-
-	images = OVE_ALLOCA(vk::Image, details.swapchainImagesCount);
-
-	res = logicalDevice.getSwapchainImagesKHR(swapchain, &details.swapchainImagesCount, images);
-	if (res != vk::Result::eSuccess) {
-		throw vk::SystemError(res, "logicalDevice.getSwapchainImagesKHR()");
-	}
-	}
+	// Swapchain Images
+	std::vector<vk::Image>images = logicalDevice.getSwapchainImagesKHR(swapchain);
+	_details.swapchainImagesCount = images.size();
 
 	{// Create image views and add the image and its views to the vector
 	swapchainImages.clear();
-	for (size_t i = 0; i < details.swapchainImagesCount; i++) {
-		swapchainImages.emplace_back(
-			images[i],
-			createSwapchainImageView(images[i], details.format.format)
-		);
+	for (const auto &image : images) {
+		swapchainImages.emplace_back( image, createSwapchainImageView(image, details.format.format) );
 	}
 	}
 
@@ -189,8 +170,12 @@ void Swapchain::_createSwapchain(
 }
 
 
-Swapchain::Swapchain(const Window &window, uint32_t numSwapchainImages, vk::PresentModeKHR preferredPresentMode) : window(window) {
-	_createSwapchain(numSwapchainImages, preferredPresentMode, VK_NULL_HANDLE);
+Swapchain::Swapchain(
+	const Window &window,
+	uint32_t numSwapchainImages,
+	const vk::ArrayProxy<vk::PresentModeKHR> &preferredPresentModes
+) : window(window) {
+	construct(numSwapchainImages, preferredPresentModes, VK_NULL_HANDLE);
 	oslInfo << "Swapchain created";
 }
 
@@ -206,11 +191,9 @@ void Swapchain::recreate() {
 
 	vk::SwapchainKHR oldSwapchain = swapchain;
 
-	_createSwapchain(details.swapchainImagesCount, details.presentMode, oldSwapchain);
+	construct(details.swapchainImagesCount, details.presentMode, oldSwapchain);
 
 	logicalDevice.destroySwapchainKHR(oldSwapchain, vulkanAllocator);
-
-	// inFlightResources.changeRenderTargetSize(window.getFramebufferExtent());
 }
 
 
@@ -277,6 +260,5 @@ bool Swapchain::present(void) {
 
 	throw vk::SystemError(res, "presentQueue.presentKHR()");
 }
-
 
 }

@@ -8,10 +8,23 @@ namespace ove
 
 StagingBuffer::StagingBuffer(vk::DeviceSize stagingBufferSize) :
 	stagingBufferSize(roundUp(stagingBufferSize, _nonCoherentAtomSize)),
-	buffer(Buffer::createDedicated(this->stagingBufferSize, vk::BufferUsageFlagBits::eTransferSrc, vk::MemoryPropertyFlagBits::eHostVisible)),
 	cmdPool(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, ove::QueueFamily::transfer),
 	cmdBuff(cmdPool.allocateCommandBuffer())
-{}
+{
+	try {
+		buffer = Buffer(
+			this->stagingBufferSize,
+			vk::BufferUsageFlagBits::eTransferSrc,
+			vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCached
+		);
+	} catch (const std::bad_alloc &e) {
+		buffer = Buffer(
+			this->stagingBufferSize,
+			vk::BufferUsageFlagBits::eTransferSrc,
+			vk::MemoryPropertyFlagBits::eHostVisible
+		);
+	}
+}
 
 void StagingBuffer::bufferUpload(size_t srcSize, const void *pSrc, Buffer &dst, vk::DeviceSize offset) {
 	size_t totalSize = std::min(srcSize, dst.getAllocationInfo().size - offset);

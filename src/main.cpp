@@ -11,8 +11,6 @@ struct Vertex {
 	glm::vec3 normal;
 };
 
-float valueNoise(int64_t seed, double x, double y, glm::vec3 *pNormal = nullptr);
-
 bool doMouseInput = false;
 
 void key_callback(
@@ -23,6 +21,8 @@ void key_callback(
 	int mods
 );
 
+ove::Pipeline createPipeline(const ove::Swapchain &swapchain, vk::PipelineCache pipelineCache, vk::PipelineLayout layout);
+
 
 int main() {
 	constexpr bool validationLayersEnabled = true;
@@ -31,95 +31,72 @@ int main() {
 	ove::GLFWContext glfwContext;
 	ove::Instance instance(validationLayersEnabled);
 	ove::Window window(windowSize, "Oytov's Vulkan Engine");
-	ove::Device device(window, 3, vk::PresentModeKHR::eFifo);
+	ove::Device device(window);
 	ove::Allocator allocator;
 	ove::Swapchain swapchain(window, 3, vk::PresentModeKHR::eFifo);
-	ove::FrameResourceManager frameResources(allocator, 2, windowSize, {1920, 1080});
+	ove::FrameResourceManager frameResources(allocator, 2, windowSize, windowSize);
 
 	glfwSetKeyCallback(window, key_callback);
 
-	ove::PipelineManager pipelineManager;
-	vk::PipelineLayout layout;
-	vk::Pipeline pipeline;
-	{// Create pipeline
-	vk::PushConstantRange ranges[] = {
-		{vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4)},
-		{vk::ShaderStageFlagBits::eFragment, 64, 32},
-	};
-	layout = pipelineManager.createPipelineLayout(0, nullptr, sizeof(ranges)/sizeof(ranges[0]), ranges);
-
-	ove::ShaderModule vertModule("Shaders/vert.spv");
-	ove::ShaderModule fragModule("Shaders/frag.spv");
-
-	vk::VertexInputBindingDescription bindingDescription {
-		0,
-		sizeof(Vertex),
-		vk::VertexInputRate::eVertex
+	// Create pipeline
+	std::array<vk::DescriptorSetLayout, 0> descriptorSets;
+	std::array ranges = {
+		vk::PushConstantRange{vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4)},
+		vk::PushConstantRange{vk::ShaderStageFlagBits::eFragment, 64, 32},
 	};
 
-	vk::VertexInputAttributeDescription inputAttributes[] = {
-		{
-			0,
-			0,
-			vk::Format::eR32G32B32Sfloat,
-			offsetof(Vertex, pos)
-		},
-		{
-			1,
-			0,
-			vk::Format::eR32G32B32Sfloat,
-			offsetof(Vertex, normal)
-		}
-	};
+	ove::PipelineCache pipelineCache("shaders/cache.bin", true);
+	ove::PipelineLayout pipeLayout(descriptorSets, ranges);
+	ove::Pipeline pipe = createPipeline(swapchain, pipelineCache, pipeLayout);
 
-	pipeline = pipelineManager.createPipeline(
-		layout,
-		vertModule, fragModule,
-		1, &bindingDescription, 2, inputAttributes,
-		vk::PrimitiveTopology::eTriangleList, vk::False, vk::PolygonMode::eFill,
-		vk::CullModeFlagBits::eNone, vk::FrontFace::eClockwise,
-		vk::True, vk::True, vk::CompareOp::eGreater,
-		true
-	);
-
-	}
 
 	// Create buffer
 	std::vector<Vertex> vertices;
 	std::vector<uint32_t> indices;
 	constexpr int maxCoord = 32;
 	constexpr int halfCoord = maxCoord/2;
-	double squish = 5.0f;
+	// double squish = 5.0f;
 	for (int x = 0; x <= maxCoord; x++) {
 		for (int y = 0; y <= maxCoord; y++) {
-			glm::vec3 N;
 			float xf = (x - halfCoord);
 			float yf = (y - halfCoord);
-			float h = valueNoise(1, xf / squish, yf / squish, &N);
+			float zf = 0.0f;
+			glm::vec3 col = {(float)std::rand() / RAND_MAX, (float)std::rand() / RAND_MAX, (float)std::rand() / RAND_MAX};
 
-			vertices.push_back({{xf, yf, h}, N});
+			vertices.push_back({{xf, yf, zf}, col});
 		}
 	}
 
 	for (int x = 0; x <= maxCoord-1; x++) {
 		for (int y = 0; y <= maxCoord-1; y++) {
-			indices.push_back((x + 0) * (maxCoord + 1) + (y + 0));
 			indices.push_back((x + 1) * (maxCoord + 1) + (y + 0));
+			indices.push_back((x + 0) * (maxCoord + 1) + (y + 0));
 			indices.push_back((x + 0) * (maxCoord + 1) + (y + 1));
 
 			indices.push_back((x + 1) * (maxCoord + 1) + (y + 0));
-			indices.push_back((x + 1) * (maxCoord + 1) + (y + 1));
 			indices.push_back((x + 0) * (maxCoord + 1) + (y + 1));
+			indices.push_back((x + 1) * (maxCoord + 1) + (y + 1));
 		}
-	}	
+	}
 	uint32_t vertCount = vertices.size();
 	uint32_t indicesCount = indices.size();
 
-	ove::Buffer vertBuff = ove::Buffer::createVertexBuffer(allocator, sizeof(Vertex)  * vertCount);
-	ove::Buffer indBuff  = ove::Buffer::createIndexBuffer(allocator, sizeof(uint32_t) * indicesCount);
+	ove::Buffer vertBuff(
+		allocator,
+		sizeof(Vertex) * vertCount,
+		vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst,
+		vk::MemoryPropertyFlagBits::eDeviceLocal
+	);
+
+	ove::Buffer indBuff(
+		allocator,
+		sizeof(uint32_t) * indicesCount,
+		vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst,
+		vk::MemoryPropertyFlagBits::eDeviceLocal
+	);
 
 	{
-	ove::StagingBuffer staging(1024);
+	ove::StagingBuffer staging;
 	staging.bufferUpload(vertices.size() * sizeof(vertices[0]), vertices.data(), vertBuff);
 	staging.bufferUpload(indices.size() * sizeof(indices[0]), indices.data(), indBuff);
 	}
@@ -170,7 +147,6 @@ int main() {
 
 		camera.aspect = frameResources.getRenderTargetAspect();
 		glm::mat4 mvp = camera.viewProjection();
-
 		glm::vec3 sun = {0.0f, glm::sin(glm::radians(sunTheta)), glm::cos(glm::radians(sunTheta))};	
 
 		{// Rendering
@@ -180,6 +156,7 @@ int main() {
 		}
 		auto &swapchainImage = swapchain.getCurrentSwapchainImage();
 
+		frame.command->begin(vk::CommandBufferBeginInfo{});
 		frame.command.imageMemoryBarrier(
 			swapchainImage.image,
 			{}, vk::AccessFlagBits::eColorAttachmentWrite,
@@ -192,13 +169,6 @@ int main() {
 			vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eColorAttachmentOutput
 		);
 
-		auto a = window.getFramebufferExtent();
-		auto b = frameResources.getRenderTargetSize();
-
-		if (a.width != b.width || a.height != b.height) {
-			oslWarn << a.width << ", " << a.height << " " << b.width << ", " << b.height;
-		}
-
 		frame.command.beginBasicRendering(
 			frameResources.getRenderTargetSize(),
 			frame.renderTarget.getView(),
@@ -209,11 +179,11 @@ int main() {
 
 		// oslDebug << frame.renderTarget.getView() << frame.depthBuffer.getView() << swapchainImage.view;
 
-		frame.command->bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
+		frame.command->bindPipeline(vk::PipelineBindPoint::eGraphics, pipe);
 		vk::DeviceSize offsets[1] = {0};
 		frame.command.bindVertexBuffers(0, 1, &vertBuff, offsets);
 		frame.command->bindIndexBuffer(indBuff.getBuffer(), 0, vk::IndexType::eUint32);
-		frame.command->pushConstants(layout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
+		frame.command->pushConstants(pipeLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
 		struct {
 			glm::vec3 sun;
 			float pad0;
@@ -222,7 +192,7 @@ int main() {
 		} tmp;
 		tmp.sun = sun;
 		tmp.camPos = camera.pos;
-		frame.command->pushConstants(layout, vk::ShaderStageFlagBits::eFragment, 64, sizeof(tmp), &tmp);
+		frame.command->pushConstants(pipeLayout, vk::ShaderStageFlagBits::eFragment, 64, sizeof(tmp), &tmp);
 		frame.command->drawIndexed(indicesCount, 1, 0, 0, 0);
 
 		// End dynamic rendering
@@ -263,6 +233,67 @@ int main() {
 }
 
 
+ove::Pipeline createPipeline(const ove::Swapchain &swapchain, vk::PipelineCache pipelineCache, vk::PipelineLayout layout) {
+	ove::ShaderModule vertModule("Shaders/vert.spv");
+	ove::ShaderModule fragModule("Shaders/frag.spv");
+
+	std::array shaderStages = {
+		vk::PipelineShaderStageCreateInfo{
+			{},
+			vk::ShaderStageFlagBits::eVertex,
+			vertModule,
+			"main"
+		},
+		vk::PipelineShaderStageCreateInfo{
+			{},
+			vk::ShaderStageFlagBits::eFragment,
+			fragModule,
+			"main"
+		}
+	};
+
+	std::array bindingDescriptions = {
+		vk::VertexInputBindingDescription{
+			0, sizeof(Vertex), vk::VertexInputRate::eVertex
+		}
+	};
+
+	std::array inputAttributes = {
+		vk::VertexInputAttributeDescription{
+			0,
+			0,
+			vk::Format::eR32G32B32Sfloat,
+			offsetof(Vertex, pos)
+		},
+		vk::VertexInputAttributeDescription{
+			1,
+			0,
+			vk::Format::eR32G32B32Sfloat,
+			offsetof(Vertex, normal)
+		}
+	};
+
+	vk::PipelineVertexInputStateCreateInfo vertexInputState{
+		{},
+		bindingDescriptions.size(), bindingDescriptions.data(),
+		inputAttributes.size(), inputAttributes.data()
+	};
+
+	return ove::Pipeline(
+		pipelineCache,
+		layout,
+		shaderStages,
+		vertexInputState,
+		ove::inputAssemblyState(vk::PrimitiveTopology::eTriangleList),
+		ove::rasterizationState({}, vk::CullModeFlagBits::eBack),
+		ove::multisampleState(vk::SampleCountFlagBits::e4),
+		ove::depthStencilState(vk::True, vk::True),
+		ove::colorBlendState(ove::opaqueColorBlendAttachment),
+		swapchain.details.format.format
+	);
+}
+
+
 void key_callback(
 	GLFWwindow* window,
 	int key,
@@ -283,76 +314,3 @@ void key_callback(
 		}
 	}
 }
-
-// x c1 mul 32 xsr c2 mul 32 xsr c2 mul
-// https://jonkagstrom.com/bit-mixer-construction/index.html
-uint64_t bitMix(uint64_t x) {
-	x *= 0xbf58476d1ce4e5b9ull;
-	x ^= x >> 32;
-	x *= 0x94d049bb133111ebull;
-	x ^= x >> 32;
-	x *= 0x94d049bb133111ebull;
-	return x;
-}
-
-// [0, 1)
-float latticePointValue(int64_t seed, int64_t x, int64_t y) {
-	return bitMix(y ^ bitMix(x ^ bitMix(seed))) / (double)UINT64_MAX;
-}
-
-float lerp(float a, float b, float x) {
-	return a + (b - a) * x;
-}
-
-// y = 6x^5 - 15x^4 + 10x^3
-float quintic(float x) {
-	return x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
-}
-
-// y = 30x^4 - 60x^3 + 30x^2
-float quinticDerivative(float x) {
-	return x * x * (30.0f + x * (-60.0f + 30.0f * x));
-}
-
-float valueNoise(int64_t seed, double x, double y, glm::vec3 *pNormal) {
-	int64_t x0 = std::floor(x), x1 = x0 + 1;
-	int64_t y0 = std::floor(y), y1 = y0 + 1;
-
-	float p00 = latticePointValue(seed, x0, y0);
-	float p01 = latticePointValue(seed, x0, y1);
-	float p10 = latticePointValue(seed, x1, y0);
-	float p11 = latticePointValue(seed, x1, y1);
-
-	float sx = quintic(x - x0);
-	float sy = quintic(y - y0);
-
-	if (pNormal != nullptr) {
-		float dsx = quinticDerivative(x - x0);
-		float dsy = quinticDerivative(y - y0);
-
-		float dx = dsx * (
-			sy			* (p11 - p10) +
-			(1.0f - sy)	* (p10 - p00)
-		);
-
-		float dy = dsy * (
-			(1.0f - sx)	* (p01 - p00) +
-			sx			* (p11 - p10)
-		);
-
-		*pNormal = glm::normalize(glm::vec3{-dx, -dy, 1.0f});
-	}
-
-	return lerp(lerp(p00, p10, sx), lerp(p01, p11, sx), sy);
-}
-
-
-/* Notes:
-
-Tasks in order:
-1. Depth buffering
-2. Decouple ove::Swapchain and ove::InFlightResources
-3. MSAA
-
-Also aspect ratio should be taken from "render target size" from ove::'IFR' once all three above are done
-*/

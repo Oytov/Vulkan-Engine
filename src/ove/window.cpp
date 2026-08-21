@@ -5,7 +5,6 @@
 #include "OytovSimpleLogging.hpp"
 
 #include <thread>
-#include <stdexcept>
 
 #include <vulkan/vulkan.hpp>
 

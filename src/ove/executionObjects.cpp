@@ -1,45 +1,30 @@
 #include "ove/executionObjects.hpp"
 #include "ove/internal/internal.hpp"
 
-#include <memory>
-
 // Command pools and buffers, fences, semaphores
+
+// Todo: i dont exactly like having 2 systems for move and overloads.
+// One being this macro solution, the other move(...), destroy() private functions
 
 namespace ove
 {
 
-#define OVE_MOVE_CONSTRUCTOR_HELPER(attribName)	\
-	attribName = other.attribName;				\
-	other.attribName = VK_NULL_HANDLE
-
-#define OVE_MOVE_ASSIGNMENT_HELPER(attribName, destroyFunction)	\
-	if (this != std::addressof(other)) {						\
-		if (attribName != VK_NULL_HANDLE)						\
-			destroyFunction(attribName);						\
-		OVE_MOVE_CONSTRUCTOR_HELPER(attribName);				\
-	} return *this
-
-
 /*-----------------------------------Fence-----------------------------------*/
 
+// Construct
 Fence::Fence(const vk::FenceCreateInfo &createInfo) {
 	if (global::pDevice == nullptr) throw std::runtime_error("Vulkan device hasn't been initialized yet");
 	fence = logicalDevice.createFence(createInfo, vulkanAllocator);
 }
 
-Fence::~Fence() {
-	if (fence != VK_NULL_HANDLE) logicalDevice.destroyFence(fence, vulkanAllocator);
-}
+// Move from other to this
+void Fence::move(Fence &other) noexcept { OVE_MOVE_HELPER(fence); }
 
-// Move constructor
-Fence::Fence(Fence&& other) {
-	OVE_MOVE_CONSTRUCTOR_HELPER(fence);
-}
+// Destroy
+void Fence::destroy(void) noexcept { OVE_DESTROY_HELPER(fence, destroyFence); }
 
 // Move assignment
-Fence& Fence::operator=(Fence&& other) {
-	OVE_MOVE_ASSIGNMENT_HELPER(fence, logicalDevice.destroyFence);
-}
+Fence& Fence::operator=(Fence&& other) { OVE_MOVE_ASSIGNMENT_HELPER(); }
 
 // Reset
 void Fence::reset(void) const {
@@ -61,27 +46,22 @@ bool Fence::waitAndReset(uint64_t timeout) const {
 }
 
 
-
 /*---------------------------------Semaphore---------------------------------*/
 
+// Construct
 Semaphore::Semaphore(const vk::SemaphoreCreateInfo &createInfo) {
 	if (global::pDevice == nullptr) throw std::runtime_error("Vulkan device hasn't been initialized yet");
 	sem = logicalDevice.createSemaphore(createInfo, vulkanAllocator);
 }
 
-Semaphore::~Semaphore() {
-	if (sem != VK_NULL_HANDLE) logicalDevice.destroySemaphore(sem, vulkanAllocator);
-}
+// Move from other to this
+void Semaphore::move(Semaphore &other) noexcept { OVE_MOVE_HELPER(sem); }
 
-// Move constructor
-Semaphore::Semaphore(Semaphore&& other) {
-	OVE_MOVE_CONSTRUCTOR_HELPER(sem);
-}
+// Destroy
+void Semaphore::destroy(void) noexcept { OVE_DESTROY_HELPER(sem, destroySemaphore); }
 
 // Move assignment
-Semaphore& Semaphore::operator=(Semaphore&& other) {
-	OVE_MOVE_ASSIGNMENT_HELPER(sem, logicalDevice.destroySemaphore);
-}
+Semaphore& Semaphore::operator=(Semaphore&& other) { OVE_MOVE_ASSIGNMENT_HELPER(); }
 
 
 /*-------------------------------Command Pool--------------------------------*/
@@ -110,19 +90,16 @@ CommandPool::CommandPool(vk::CommandPoolCreateFlags flags, QueueFamily family) :
 	pool = logicalDevice.createCommandPool(createInfo, vulkanAllocator);
 }
 
-CommandPool::~CommandPool() {
-	if (pool != VK_NULL_HANDLE) logicalDevice.destroyCommandPool(pool, vulkanAllocator);
+void CommandPool::move(CommandPool &other) noexcept {
+	queue = other.queue;
+	flags = other.flags;
+	OVE_MOVE_HELPER(pool);
 }
 
-// Move constructor
-CommandPool::CommandPool(CommandPool&& other) {
-	OVE_MOVE_CONSTRUCTOR_HELPER(pool);
-}
+void CommandPool::destroy(void) noexcept { OVE_DESTROY_HELPER(pool, destroyCommandPool); }
 
 // Move assignment
-CommandPool& CommandPool::operator=(CommandPool&& other) {
-	OVE_MOVE_ASSIGNMENT_HELPER(pool, logicalDevice.destroyCommandPool);
-}
+CommandPool& CommandPool::operator=(CommandPool&& other) { OVE_MOVE_ASSIGNMENT_HELPER(); }
 
 ove::CommandBuffer CommandPool::allocateCommandBuffer(vk::CommandBufferLevel level) {
 	vk::CommandBufferAllocateInfo allocInfo{pool, level, 1};
@@ -247,7 +224,4 @@ void CommandBuffer::imageMemoryBarrier(
 	);
 }
 
-
-#undef OVE_MOVE_ASSIGNMENT_HELPER
-#undef OVE_MOVE_CONSTRUCTOR_HELPER
 }

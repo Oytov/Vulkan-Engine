@@ -10,12 +10,23 @@ namespace ove
 namespace internal
 {
 	static inline Texture createRenderTarget(ove::Allocator &allocator, vk::Extent2D renderTargetSize) {
-		return Texture::createWithAllocator(
+		return Texture(
 			allocator,
 			vk::Format::eB8G8R8A8Srgb, vk::ImageTiling::eOptimal,
 			vk::ImageType::e2D, {renderTargetSize.width, renderTargetSize.height, 1},
 			vk::SampleCountFlagBits::e4,
 			vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransientAttachment,
+			vk::MemoryPropertyFlagBits::eDeviceLocal
+		);
+	}
+
+	static inline Texture createDepthBuffer(ove::Allocator &allocator, vk::Extent2D renderTargetSize) {
+		return Texture(
+			allocator,
+			global::pDevice->getDepthStencilFormats().depth, vk::ImageTiling::eOptimal,
+			vk::ImageType::e2D, {renderTargetSize.width, renderTargetSize.height},
+			vk::SampleCountFlagBits::e4,
+			vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eTransientAttachment,
 			vk::MemoryPropertyFlagBits::eDeviceLocal
 		);
 	}
@@ -75,7 +86,7 @@ namespace internal
 		inFlight({vk::FenceCreateFlagBits::eSignaled}),
 		acquire(),
 		command(pCommandPool->allocateCommandBuffer()),
-		depthBuffer(Texture::createDepthBuffer(allocator, renderTargetSize, vk::SampleCountFlagBits::e4, vk::ImageUsageFlagBits::eTransientAttachment)),
+		depthBuffer(createDepthBuffer(allocator, renderTargetSize)),
 		renderTarget(createRenderTarget(allocator, renderTargetSize))
 	{ transitionLayouts(); }
 
@@ -97,7 +108,7 @@ namespace internal
 	}
 
 	void FrameResources::changeRenderTargetSize(vk::Extent2D renderTargetSize) {
-		depthBuffer  = Texture::createDepthBuffer(*pAllocator, renderTargetSize, vk::SampleCountFlagBits::e4, vk::ImageUsageFlagBits::eTransientAttachment);
+		depthBuffer  = createDepthBuffer(*pAllocator, renderTargetSize);
 		renderTarget = createRenderTarget(*pAllocator, renderTargetSize);
 		transitionLayouts();
 	}
@@ -120,7 +131,6 @@ const internal::FrameResources &FrameResourceManager::acquireNextFrame(void) {
 	currentFrameIndex = (currentFrameIndex + 1) % maxFramesInFlight;
 	frameResources[currentFrameIndex].inFlight.waitAndReset();
 	frameResources[currentFrameIndex].command->reset();
-	frameResources[currentFrameIndex].command->begin(vk::CommandBufferBeginInfo{});
 	return frameResources[currentFrameIndex];
 }
 
@@ -162,7 +172,6 @@ void FrameResourceManager::changeNumFramesInFlight(uint32_t numFramesInFlight) {
 	}
 }
 
-// todo: free all textures then create new ones
 void FrameResourceManager::changeRenderTargetSize(vk::Extent2D newSize) {
 	renderTargetSize = newSize;
 
@@ -175,6 +184,11 @@ void FrameResourceManager::changeRenderTargetSize(vk::Extent2D newSize) {
 		oslDebug << "Resizing depth buffers to " << maxRenderTargetSize.width << ", " << maxRenderTargetSize.height;
 
 		waitUntilIdle();
+		for (auto &frame : frameResources) {
+			frame.depthBuffer.destroy();
+			frame.renderTarget.destroy();
+		}
+
 		for (auto &frame : frameResources) {
 			frame.changeRenderTargetSize(maxRenderTargetSize);
 		}

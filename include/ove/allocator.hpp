@@ -4,12 +4,12 @@
 
 #include <vulkan/vulkan.hpp>
 
-#define OVE_DEFAULT_POOL_SIZE (256 * 1024 * 1024)
-
 namespace ove
 {
 
 namespace internal {
+	constexpr vk::DeviceSize defaultPoolSize = 128 << 20;
+
 	/**
 	 * @brief Singular chunk/block in the linked list
 	 */
@@ -35,12 +35,12 @@ namespace internal {
 		/**
 		 * @brief Default constructor for failed state
 		 */
-		Allocation() noexcept {}
+		consteval Allocation() noexcept {}
 
 		/**
 		 * @brief Static factory for failed state
 		 */
-		static Allocation createFailedAllocation() noexcept { return Allocation(); }
+		static consteval Allocation createFailedAllocation() noexcept { return Allocation(); }
 
 		/**
 		 * @brief Static factory for dedicated allocation
@@ -70,6 +70,8 @@ namespace internal {
 		 * @brief Whether the allocation is successful
 		 */
 		bool successful() const noexcept { return memory != VK_NULL_HANDLE; }
+
+		explicit operator bool() const noexcept { return successful(); }
 
 		/**
 		 * @brief Whether this allocation is host mapped
@@ -101,8 +103,10 @@ namespace internal {
 	 * @return internal::Allocation struct
 	 */
 	Allocation allocateDedicatedAllocation(
+		const std::variant<vk::Buffer, vk::Image> &resource,
 		const vk::MemoryRequirements &memoryRequirements,
-		vk::MemoryPropertyFlags memoryProperties
+		vk::MemoryPropertyFlags memoryProperties,
+		bool logThroughAllocator = false
 	) noexcept;
 
 	/**
@@ -116,19 +120,6 @@ namespace internal {
 	 * @brief Singular memory pool, uses a implicit list allocator.
 	 */
 	class Pool {
-	private:
-		vk::DeviceSize poolSize, freeSize;
-		uint32_t memoryIndex;
-		vk::MemoryPropertyFlags memoryFlags;
-		vk::DeviceMemory memory = VK_NULL_HANDLE;
-		Chunk *pHead = nullptr;
-		void *ptr = nullptr;
-
-		/**
-		 * @brief Destructs a pool, separate function because of the requirement of a move assignment.
-		 */
-		void destruct(void);
-
 	public:
 		/**
 		 * @brief Pool constructor.
@@ -141,43 +132,17 @@ namespace internal {
 		/**
 		 * @brief Official pool destructor, calls Pool::destruct().
 		 */
-		~Pool();
+		~Pool() { destroy(); }
 
 		// Delete copy operators for RAII
 		Pool(const Pool&) = delete;
 		Pool& operator=(const Pool&) = delete;
 
 		// Move constructor
-		Pool(Pool &&other) {
-			this->poolSize = other.poolSize;
-			this->freeSize = other.freeSize;
-			this->memoryIndex = other.memoryIndex;
-			this->memoryFlags = other.memoryFlags;
-			this->memory = other.memory;
-			this->pHead = other.pHead;
-			this->ptr = other.ptr;
+		Pool(Pool &&other) noexcept { move(other); }
 
-			other.memory = nullptr;
-			other.pHead = nullptr;
-			other.ptr = nullptr;
-		}
-
-		// Move assignment		todo: i dont like this
-		Pool& operator=(Pool&& other) {
-			if (this == &other) return *this;
-			destruct();
-			this->poolSize = other.poolSize;
-			this->freeSize = other.freeSize;
-			this->memoryIndex = other.memoryIndex;
-			this->memoryFlags = other.memoryFlags;
-			this->memory = other.memory;
-			this->pHead = other.pHead;
-			this->ptr = other.ptr;
-			other.memory = nullptr;
-			other.pHead = nullptr;
-			other.ptr = nullptr;
-			return *this;
-		}
+		// Move assignment
+		Pool& operator=(Pool&& other);
 
 		/**
 		 * @brief Checks whether the pool is suitable to allocate from.
@@ -213,16 +178,29 @@ namespace internal {
 		 *
 		 * @return Free space in bytes
 		 */
-		vk::DeviceSize getFreeSize(void) const {return freeSize;}
+		vk::DeviceSize getFreeSize(void) const noexcept { return freeSize; }
 
 		/**
 		 * @brief Is the pool empty or not.
 		 *
 		 * @return Boolean result
 		 */
-		bool isEmpty(void) const {return freeSize == poolSize;}
+		bool isEmpty(void) const noexcept { return freeSize == poolSize; }
+
+	private:
+		vk::DeviceSize poolSize, freeSize;
+		uint32_t memoryIndex;
+		vk::MemoryPropertyFlags memoryFlags;
+		vk::DeviceMemory memory = VK_NULL_HANDLE;
+		Chunk *pHead = nullptr;
+		void *ptr = nullptr;
+
+		void move(Pool &other) noexcept;
+		void destroy(void) noexcept;
+
 	};
 }
+
 
 /**
  * @brief Contains many Pools. Not thread safe
@@ -237,10 +215,16 @@ public:
 	 * @param[in]	maximumAllowedEmptyPools		The maximum number of empty pools the allocator can own, to speed up future allocations
 	 */
 	Allocator(
-		vk::DeviceSize poolSize = OVE_DEFAULT_POOL_SIZE,
-		vk::DeviceSize dedicatedAllocationThreshold = OVE_DEFAULT_POOL_SIZE * 0.5,
+		bool listenToDedicatedPreference = true,
+		vk::DeviceSize poolSize = internal::defaultPoolSize,
+		float dedicatedAllocationThreshold = 0.5f,
 		size_t maximumAllowedEmptyPools = 1
-	) : poolSize(poolSize), dedicatedAllocationThreshold(dedicatedAllocationThreshold), maximumAllowedEmptyPools(maximumAllowedEmptyPools) {};
+	) :
+		listenToDedicatedPreference(listenToDedicatedPreference),
+		poolSize(poolSize),
+		dedicatedAllocationThreshold(poolSize * dedicatedAllocationThreshold),
+		maximumAllowedEmptyPools(maximumAllowedEmptyPools)
+	{}
 
 	/**
 	 * @brief Destructs an allocator.
@@ -260,7 +244,7 @@ public:
 	 * @return internal::Allocation struct
 	 */
 	internal::Allocation allocate(
-		const vk::MemoryRequirements &memoryRequirements,
+		const std::variant<vk::Buffer, vk::Image> &resource,
 		vk::MemoryPropertyFlags memoryProperties
 	) noexcept;
 
@@ -272,6 +256,7 @@ public:
 	void free(const internal::Allocation &allocation) noexcept;
 
 private:
+	const bool listenToDedicatedPreference;
 	const vk::DeviceSize poolSize;
 	const vk::DeviceSize dedicatedAllocationThreshold;
 	const size_t maximumAllowedEmptyPools;

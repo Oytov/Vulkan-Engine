@@ -37,30 +37,56 @@ public:
 		_size = static_cast<size_t>(size);
 	}
 
-	friend std::ostream &operator<<(std::ostream &os, const Size &size){
-		auto old_flags = os.flags();
-		auto old_precision = os.precision();
-		os << std::defaultfloat << std::setprecision(3);
+	friend std::ostream& operator<<(std::ostream& os, const Size& size) {
+		const auto oldFlags     = os.flags();
+		const auto oldPrecision = os.precision();
+		os << std::fixed;
+
+		constexpr std::size_t KiB = 1 << 10;
+		constexpr std::size_t MiB = 1 << 20;
 
 		// Bytes
-		if (size._size < 1 << 10) {
+		if (size._size < KiB) {
 			os << size._size << " B";
 		}
 
-		// Kibi Bytes
-		else if (size._size < 1 << 20) {
-			double KiB = (double)size._size / (1 << 10);
-			os << KiB << " KiB";
+		// KiB
+		else if (size._size < MiB) {
+			const double value = static_cast<double>(size._size) / KiB;
+
+			if (value < 10.0) {
+				os << std::setprecision(2) << value;
+			}
+			else if (value < 100.0) {
+				os << std::setprecision(1) << value;
+			}
+			else {
+				os << std::setprecision(0) << std::round(value);
+			}
+
+			os << " KiB";
 		}
 
-		// Mebi Bytes
+		// MiB and larger
 		else {
-			double MiB = (double)size._size / (1 << 20);
-			os << MiB << " MiB";
+			const double value = static_cast<double>(size._size) / MiB;
+
+			if (value < 10.0) {
+				os << std::setprecision(2) << value;
+			}
+			else if (value < 100.0) {
+				os << std::setprecision(1) << value;
+			}
+			else {
+				os << std::setprecision(0) << std::round(value);
+			}
+
+			os << " MiB";
 		}
 
-		os.flags(old_flags);
-		os.precision(old_precision);
+		os.flags(oldFlags);
+		os.precision(oldPrecision);
+
 		return os;
 	}
 

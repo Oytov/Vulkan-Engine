@@ -1,6 +1,7 @@
 #ifndef ove_internal_hpp
 #define ove_internal_hpp
 #include <array>
+
 #include <vulkan/vulkan.hpp>
 
 #ifndef OVE_DONT_DEFINE_LOGICAL_DEVICE_HELPER_MACRO
@@ -10,6 +11,22 @@
 
 // Todo: cross compiler support
 #define OVE_ALLOCA(Type, count) reinterpret_cast<Type*>(alloca(sizeof(Type) * count))
+
+#define OVE_MOVE_HELPER(attribName)		\
+	attribName = other.attribName;		\
+	other.attribName = VK_NULL_HANDLE
+
+#define OVE_DESTROY_HELPER(attribName, destroyMethod)				\
+	if (attribName) 												\
+		logicalDevice.destroyMethod(attribName, vulkanAllocator);	\
+	attribName = VK_NULL_HANDLE
+
+#define OVE_MOVE_ASSIGNMENT_HELPER()		\
+	if (this != std::addressof(other)) {	\
+		destroy();							\
+		move(other);						\
+	}										\
+	return *this
 
 namespace ove
 {

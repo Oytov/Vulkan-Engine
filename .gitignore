@@ -1,5 +1,11 @@
 *.exe
-count-lines.bat
 *.spv
+
+out/shaders/cache.bin
+
 build/
+
 build.bat
+run.bat
+count-lines.bat
+todo-count.bat

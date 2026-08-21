@@ -7,6 +7,12 @@
 namespace ove
 {
 
+struct DepthStencilFormats {
+	vk::Format depth;
+	vk::Format stencil;
+	vk::Format depthStencil;
+};
+
 /**
  * @brief Vulkan device wrapper.
  *
@@ -14,22 +20,16 @@ namespace ove
  */
 class Device {
 public:
+	// todo: these shouldnt be public
 	uint32_t graphicsQueueFamily, presentQueueFamily, transferQueueFamily;
 	vk::Queue graphicsQueue, presentQueue, transferQueue;
-	vk::Format depthFormat;
 
 	/**
-	 * @brief Constructs an ove::Device.
+	 * @brief Constructs an ove::Device
 	 *
-	 * @param[in]	window					Reference to an ove::Window.
-	 * @param[in]	numSwapchainImages		Number of swapchain images, usually 2 (double buffering) or 3 (triple buffering).
-	 * @param[in]	preferredPresentMode	Preferred presentation mode, defaults to immediate if not found.
+	 * @param[in]	window					Reference to an ove::Window
 	 */
-	Device(
-		const Window &window,
-		uint32_t numSwapchainImages,
-		vk::PresentModeKHR preferredPresentMode
-	);
+	Device(const Window &window);
 
 	/**
 	 * @brief Destructs an ove::Device.
@@ -57,10 +57,12 @@ public:
 	 */
 	const vk::PhysicalDeviceProperties &getPhysicalDeviceProps(void) const noexcept { return properties; }
 
+	DepthStencilFormats getDepthStencilFormats(void) const noexcept { return formats; }
+
 	/**
 	 * @brief Waits until device is idle
 	 */
-	void waitUntilIdle(void) const {logicalDevice.waitIdle();}
+	void waitUntilIdle(void) const { logicalDevice.waitIdle(); }
 
 	/**
 	 * @brief Gets details needed for resource creation like buffers and images.
@@ -76,10 +78,9 @@ private:
 	vk::Device			logicalDevice;
 	vk::PhysicalDevice	physicalDevice;
 	vk::PhysicalDeviceProperties properties;
+	DepthStencilFormats formats;
 
 	uint32_t queueFamilyIndicesGPUResource[2];
-
-	vk::Format findBestDepthFormat(bool requireStencil = false) noexcept;
 };
 
 namespace global

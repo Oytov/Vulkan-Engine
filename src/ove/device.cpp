@@ -4,6 +4,7 @@
 #include "ove/swapchain.hpp"
 
 #include "OytovSimpleLogging.hpp"
+#include "OutputStreamUtils.hpp"
 
 #define OVE_DONT_DEFINE_LOGICAL_DEVICE_HELPER_MACRO
 #include "ove/internal/internal.hpp"
@@ -152,6 +153,20 @@ static bool chooseQueueFamilies(
 	return true;
 }
 
+static vk::Format chooseDepthStencilFormatFrom(
+	vk::PhysicalDevice physicalDevice,
+	const vk::ArrayProxy<vk::Format> &formats
+) {
+	for (const auto &format : formats) {
+		vk::FormatProperties props = physicalDevice.getFormatProperties(format);
+		if (props.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment)
+			return format;
+	}
+
+	return vk::Format::eUndefined;
+}
+
+
 /**
  * @brief Stores information about a device.
  *
@@ -269,11 +284,7 @@ static std::vector<vk::DeviceQueueCreateInfo> populateQueueCreateInfo(
 }
 
 
-Device::Device(
-	const Window &window,
-	uint32_t numSwapchainImages,
-	vk::PresentModeKHR preferredPresentMode
-) {
+Device::Device(const Window &window) {
 	if (global::pDevice != nullptr) {
 		throw std::runtime_error("Device already created");
 	}
@@ -294,7 +305,7 @@ Device::Device(
 
 		// Swapchain details
 		internal::SwapchainDetails swapchainDetails;
-		if (!internal::chooseSwapchainDetails(device, window, numSwapchainImages, preferredPresentMode, &swapchainDetails)) {
+		if (!internal::chooseSwapchainDetails(device, window, 0, {}, &swapchainDetails)) {
 			std::cout << "Skipping device, swapchain not supported\n";
 			continue;
 		}
@@ -326,20 +337,6 @@ Device::Device(
 
 	uint32_t graphicsQueueIndex, presentQueueIndex, transferQueueIndex;
 	{// Create logical device
-
-	// Validation layers
-	uint32_t enabledLayerCount;
-	const char * const *enabledLayerNames;
-	if (global::pInstance->getValidationLayersEnabled()) {
-		enabledLayerCount = validationLayerNames.size();
-		enabledLayerNames = validationLayerNames.data();
-	}
-	else {
-		enabledLayerCount = 0;
-		enabledLayerNames = nullptr;
-	}
-
-	// Logical device creation
 	std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos = populateQueueCreateInfo(
 		physicalDevice,
 		graphicsQueueFamily, presentQueueFamily, transferQueueFamily,
@@ -350,7 +347,7 @@ Device::Device(
 	vk::DeviceCreateInfo createInfo {
 		{},
 		static_cast<uint32_t>(queueCreateInfos.size()), queueCreateInfos.data(),
-		enabledLayerCount, enabledLayerNames,
+		0, nullptr,
 		static_cast<uint32_t>(requiredExtensions.size()), requiredExtensions.data(),	// TODO
 		&deviceFeatures,
 		&dynamicRendering
@@ -370,17 +367,70 @@ Device::Device(
 	queueFamilyIndicesGPUResource[1] = transferQueueFamily;
 	}
 
-	{// Depth format
-	depthFormat = findBestDepthFormat();
-	if (depthFormat == vk::Format::eUndefined) {
-		throw std::runtime_error("No suitable depth format found");
+	{// Depth and stencil formats
+	constexpr std::array depthOnlyFormats = {
+		vk::Format::eD32Sfloat,
+		vk::Format::eX8D24UnormPack32,
+		vk::Format::eD16Unorm
+	};
+	formats.depth = chooseDepthStencilFormatFrom(physicalDevice, depthOnlyFormats);
+
+	constexpr std::array stencilOnlyFormats = {
+		vk::Format::eS8Uint
+	};
+	formats.stencil = chooseDepthStencilFormatFrom(physicalDevice, stencilOnlyFormats);
+
+	const std::array depthStencilFormats = {
+		vk::Format::eD32SfloatS8Uint,
+		vk::Format::eD24UnormS8Uint,
+		vk::Format::eD16UnormS8Uint
+	};
+	formats.depthStencil = chooseDepthStencilFormatFrom(physicalDevice, depthStencilFormats);
+
+	if (formats.depthStencil == vk::Format::eUndefined) {
+		oslError << "No depth + stencil format";
 	}
+	oslVerbose << "Depth + stencil format chosen: " << vk::to_string(formats.depthStencil);
+
+	if (formats.depth == vk::Format::eUndefined) {
+		if (formats.depthStencil == vk::Format::eUndefined) {
+			oslError << "No depth only format";
+		}
+		else {
+			oslError << "No depth only format, choosing depth + stencil format";
+			formats.depth = formats.depthStencil;
+		}
+	}
+	oslVerbose << "Depth format chosen: " << vk::to_string(formats.depth);
+
+	if (formats.stencil == vk::Format::eUndefined) {
+		if (formats.depthStencil == vk::Format::eUndefined) {
+			oslError << "No stencil only format";
+		}
+		else {
+			oslError << "No stencil only format, choosing depth + stencil format";
+			formats.stencil = formats.depthStencil;
+		}
+	}
+	oslVerbose << "Stencil format chosen: " << vk::to_string(formats.stencil);
+
 	}
 
-	{// Print memory types
+	{// Print memory types and memory heaps
 	auto memProps = physicalDevice.getMemoryProperties();
+
+	oslVerbose << "Memory Heaps:";
+	for (size_t i = 0; i < memProps.memoryHeapCount; i++) {
+		oslVerbose << i << " -> size: "
+			<< Size(memProps.memoryHeaps[i].size)
+			<< "; flags: " << vk::to_string(memProps.memoryHeaps[i].flags);
+	}
+
+	oslVerbose << "Memory Types:";
 	for (size_t i = 0; i < memProps.memoryTypeCount; i++) {
-		oslVerbose << "Memory Type[" << i << "]; flags: " << vk::to_string(memProps.memoryTypes[i].propertyFlags);
+		oslVerbose << i << " -> heapIndex: "
+			<< memProps.memoryTypes[i].heapIndex
+			<< "; flags: " << vk::to_string(memProps.memoryTypes[i].propertyFlags);
 	}
 	}
 
@@ -407,27 +457,6 @@ vk::SharingMode Device::getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCou
 		*ppQueueFamilyIndices = queueFamilyIndicesGPUResource;
 		return vk::SharingMode::eConcurrent;
 	}
-}
-
-vk::Format Device::findBestDepthFormat(bool requireStencil) noexcept {
-	constexpr std::array candidates = {
-		vk::Format::eD32Sfloat,
-		vk::Format::eD32SfloatS8Uint,
-		vk::Format::eD24UnormS8Uint,
-		vk::Format::eD16Unorm
-	};
-
-	for (auto format : candidates) {
-		const bool hasStencil = format == vk::Format::eD32SfloatS8Uint || format == vk::Format::eD24UnormS8Uint;
-		if (requireStencil && !hasStencil) continue;
-
-		const auto props = physicalDevice.getFormatProperties(format);
-
-		if (props.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment)
-			return format;
-	}
-
-	return vk::Format::eUndefined;
 }
 
 namespace global

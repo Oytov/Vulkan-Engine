@@ -17,18 +17,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(project_options INTERFACE)
 
 target_compile_options(project_options INTERFACE
-    -g
-    -Wall
-    -Wextra
-    -fsanitize=address
+	-g
+	-Wall
+	-Wextra
+	-fsanitize=address
 )
 
 target_compile_definitions(project_options INTERFACE
-    OSL_COLORFUL
+	OSL_COLORFUL
 )
 
 target_link_options(project_options INTERFACE
-    -fsanitize=address
+	-fsanitize=address
 )
 
 # ---------------------------------------------------------------------
@@ -36,31 +36,27 @@ target_link_options(project_options INTERFACE
 # ---------------------------------------------------------------------
 
 file(GLOB_RECURSE OVE_SOURCES CONFIGURE_DEPENDS
-    "${PROJECT_SOURCE_DIR}/src/engine/*.cpp"
-	"${PROJECT_SOURCE_DIR}/src/engine/internal/*.cpp"
+	"${PROJECT_SOURCE_DIR}/src/ove/*.cpp"
 )
 
 add_library(ove STATIC ${OVE_SOURCES})
 
 target_include_directories(ove
-    PUBLIC
-        "${PROJECT_SOURCE_DIR}/include"
-        "D:/Stuffs/C_C++/include"
-        "C:/VulkanSDK/1.4.335.0/Include"
-        "D:/Stuffs/C_C++/glfw-3.4.bin.WIN64/include"
+	PUBLIC
+		"${PROJECT_SOURCE_DIR}/include"
+		"D:/Stuffs/C_C++/include"
+		"C:/VulkanSDK/1.4.335.0/Include"
+		"D:/Stuffs/C_C++/glfw-3.4.bin.WIN64/include"
 )
 
-target_link_libraries(ove
-    PRIVATE
-        project_options
-)
+target_link_libraries(ove PRIVATE project_options)
 
 # ---------------------------------------------------------------------
 # Executable
 # ---------------------------------------------------------------------
 
 file(GLOB APP_SOURCES CONFIGURE_DEPENDS
-    "${PROJECT_SOURCE_DIR}/src/*.cpp"
+	"${PROJECT_SOURCE_DIR}/src/*.cpp"
 )
 
 add_executable(main ${APP_SOURCES})
@@ -70,24 +66,24 @@ set_target_properties(main PROPERTIES
 )
 
 target_include_directories(main
-    PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
-        "D:/Stuffs/C_C++/include"
-        "C:/VulkanSDK/1.4.335.0/Include"
-        "D:/Stuffs/C_C++/glfw-3.4.bin.WIN64/include"
+	PRIVATE
+		"${PROJECT_SOURCE_DIR}/include"
+		"D:/Stuffs/C_C++/include"
+		"C:/VulkanSDK/1.4.335.0/Include"
+		"D:/Stuffs/C_C++/glfw-3.4.bin.WIN64/include"
 )
 
 target_link_directories(main
-    PRIVATE
-        "C:/VulkanSDK/1.4.335.0/Lib"
-        "D:/Stuffs/C_C++/glfw-3.4.bin.WIN64/lib-mingw-w64"
+	PRIVATE
+		"C:/VulkanSDK/1.4.335.0/Lib"
+		"D:/Stuffs/C_C++/glfw-3.4.bin.WIN64/lib-mingw-w64"
 )
 
 target_link_libraries(main
-    PRIVATE
-        project_options
-        ove
-        vulkan-1
-        glfw3
-        gdi32
+	PRIVATE
+		project_options
+		ove
+		vulkan-1
+		glfw3
+		gdi32
 )

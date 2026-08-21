@@ -22,11 +22,11 @@ namespace internal
 		void transitionLayouts(void);
 
 	public:
-		ove::Fence inFlight;								///< In flight fence
-		ove::Semaphore acquire;								///< Image acquire semaphore
-		ove::CommandBuffer command;							///< Current command buffer
-		Texture depthBuffer;								///< Depth buffer
-		Texture renderTarget;
+		ove::Fence inFlight;			///< In flight fence
+		ove::Semaphore acquire;			///< Image acquire semaphore
+		ove::CommandBuffer command;		///< Current command buffer
+		Texture depthBuffer;			///< Depth buffer
+		Texture renderTarget;			///< Render target
 
 		FrameResources(
 			ove::CommandPool &commandPool,

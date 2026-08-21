@@ -6,10 +6,6 @@
 namespace ove
 {
 
-// Stream output
-// struct Size {size_t size;};
-// std::ostream &operator<<(std::ostream &os, const Size&);
-
 class StagingBuffer {
 public:
 	StagingBuffer(vk::DeviceSize stagingBufferSize = 8 * 1024 * 1024);
