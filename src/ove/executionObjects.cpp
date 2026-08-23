@@ -74,16 +74,16 @@ CommandPool::CommandPool(vk::CommandPoolCreateFlags flags, QueueFamily family) :
 
 	switch (family) {
 	case QueueFamily::graphics:
-		queue = global::pDevice->graphicsQueue;
-		createInfo.queueFamilyIndex = global::pDevice->graphicsQueueFamily;
+		queue = global::pDevice->queues.graphics;
+		createInfo.queueFamilyIndex = global::pDevice->queues.graphicsFamily;
 		break;
 	case QueueFamily::transfer:
-		queue = global::pDevice->transferQueue;
-		createInfo.queueFamilyIndex = global::pDevice->transferQueueFamily;
+		queue = global::pDevice->queues.transfer;
+		createInfo.queueFamilyIndex = global::pDevice->queues.transferFamily;
 		break;
 	case QueueFamily::present:
-		queue = global::pDevice->presentQueue;
-		createInfo.queueFamilyIndex = global::pDevice->presentQueueFamily;
+		queue = global::pDevice->queues.present;
+		createInfo.queueFamilyIndex = global::pDevice->queues.presentFamily;
 		break;
 	}
 
@@ -116,20 +116,6 @@ void CommandPool::freeCommandBuffer(ove::CommandBuffer buffer) noexcept {
 
 
 /*------------------------------Command Buffer-------------------------------*/
-
-void CommandBuffer::bindVertexBuffers(
-	uint32_t firstBinding,
-	uint32_t bindingCount,
-	const Buffer *pVertexBuffers,
-	const vk::DeviceSize *pOffsets
-) const noexcept {
-	vk::Buffer *buffers = OVE_ALLOCA(vk::Buffer, bindingCount);
-	for (size_t i = 0; i < bindingCount; i++) {
-		buffers[i] = pVertexBuffers[i].getBuffer();
-	}
-
-	buffer.bindVertexBuffers(firstBinding, bindingCount, buffers, pOffsets);
-}
 
 void CommandBuffer::submit(
 	uint32_t waitSemaphoreCount,

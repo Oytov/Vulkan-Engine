@@ -153,17 +153,17 @@ Pipeline::Pipeline(
 	vk::Format depthFormat = vk::Format::eUndefined;
 	if (depthStencilState.depthTestEnable || depthStencilState.depthWriteEnable) {
 		if (useCombinedDepthStencilFormat)
-			depthFormat = global::pDevice->getDepthStencilFormats().depthStencil;
+			depthFormat = global::pDevice->depthStencilFormats.depthStencil;
 		else 
-			depthFormat = global::pDevice->getDepthStencilFormats().depth;
+			depthFormat = global::pDevice->depthStencilFormats.depth;
 	}
 
 	vk::Format stencilFormat = vk::Format::eUndefined;
 	if (depthStencilState.stencilTestEnable) {
 		if (useCombinedDepthStencilFormat)
-			depthFormat = global::pDevice->getDepthStencilFormats().depthStencil;
+			depthFormat = global::pDevice->depthStencilFormats.depthStencil;
 		else 
-			depthFormat = global::pDevice->getDepthStencilFormats().stencil;
+			depthFormat = global::pDevice->depthStencilFormats.stencil;
 	}		
 
 	const vk::PipelineRenderingCreateInfo renderingInfo {

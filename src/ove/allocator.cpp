@@ -1,9 +1,11 @@
+#include <bit>
+
 #include "ove/allocator.hpp"
 #include "ove/device.hpp"
 #include "ove/internal/internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
-#include <OutputStreamUtils.hpp>
+#include "OutputStreamUtils.hpp"
 
 #include <vulkan/vulkan.hpp>
 
@@ -12,38 +14,61 @@ namespace ove
 
 namespace internal
 {
-	// Todo: add preferred memory property flags
 	/**
 	 * @brief Find suitable memory type index
 	 *
-	 * @param[in]	memoryProperties	Required memory properties
-	 * @param[in]	memoryTypeBits		Bitmask of valid memory type indices
+	 * @param[in]	memoryTypeBits				Bitmask of valid memory type indices
+	 * @param[in]	memoryProperties			Required memory properties
+	 * @param[in]	optionalMemoryProperties	Optional memory properties
 	 *
 	 * @return memory type index
 	 */
-	static uint32_t findMemoryTypeIndex(vk::MemoryPropertyFlags memoryProperties, uint32_t memoryTypeBits) noexcept {
+	static uint32_t findMemoryTypeIndex(
+		uint32_t memoryTypeBits,
+		vk::MemoryPropertyFlags memoryProperties,
+		vk::MemoryPropertyFlags optionalMemoryProperties
+	) noexcept {
 		vk::PhysicalDeviceMemoryProperties memProps = global::pDevice->getPhysicalDevice().getMemoryProperties();
 
-		for (size_t index = 0; index < memProps.memoryTypeCount; index++) {
+		// Number of optional flags supported, negative if not valid
+		int8_t *memoryTypeScore = OVE_ALLOCA(int8_t, memProps.memoryTypeCount);
+
+		for (uint32_t index = 0; index < memProps.memoryTypeCount; index++) {
 			auto memoryTypePropertyFlags = memProps.memoryTypes[index].propertyFlags;
-			if ( ((memoryProperties & memoryTypePropertyFlags) == memoryProperties) && ((1u << index) & memoryTypeBits) ) {
-				return index;
-			}
+			
+			bool isValidIndex = (1u << index) & memoryTypeBits;
+			bool hasRequiredProperties = (memoryProperties & memoryTypePropertyFlags) == memoryProperties;
+
+			if (isValidIndex && hasRequiredProperties)
+				memoryTypeScore[index] = std::popcount(static_cast<uint32_t>(optionalMemoryProperties & memoryTypePropertyFlags));
+			else
+				memoryTypeScore[index] = -1;
 		}
 
-		oslError << "Failed to find a memory type that satisfies both memoryTypeBits: " << memoryTypeBits
-			<< " and memoryProperties: " << static_cast<uint32_t>(memoryProperties);
+		uint32_t maxScoreIndex = 0;
+		for (uint32_t index = 1; index < memProps.memoryTypeCount; index++) {
+			if (memoryTypeScore[index] > memoryTypeScore[maxScoreIndex]) 
+				maxScoreIndex = index;
+		}
 
-		return UINT32_MAX;
+		if (memoryTypeScore[maxScoreIndex] < 0) {
+			oslError << "Failed to find a memory type that satisfies both"
+				<< " memoryTypeBits: " << memoryTypeBits
+				<< " and memoryProperties: " << vk::to_string(memoryProperties);
+			return UINT32_MAX;
+		}
+
+		return maxScoreIndex;
 	}
 
 	Allocation allocateDedicatedAllocation(
 		const std::variant<vk::Buffer, vk::Image> &resource,
 		const vk::MemoryRequirements &memoryRequirements,
 		vk::MemoryPropertyFlags memoryProperties,
+		vk::MemoryPropertyFlags optionalMemoryProperties,
 		bool logThroughAllocator
 	) noexcept {
-		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryProperties, memoryRequirements.memoryTypeBits);
+		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryRequirements.memoryTypeBits, memoryProperties, optionalMemoryProperties);
 		if (memoryTypeIndex == UINT32_MAX) {
 			return internal::Allocation::createFailedAllocation();
 		}
@@ -73,7 +98,7 @@ namespace internal
 			oslVerbose << "Dedicated allocation; size: " << Size(memoryRequirements.size) << "; memoryTypeIndex: " << memoryTypeIndex;
 		}
 		
-		return Allocation::createDedicatedAllocation(dedicatedMemory, memoryRequirements.size, 0, mappedPointer);
+		return Allocation::createDedicatedAllocation(dedicatedMemory, memoryTypeIndex, memoryRequirements.size, 0, mappedPointer);
 	}
 
 	void freeDedicatedAllocation(const Allocation &allocation) noexcept {
@@ -143,10 +168,7 @@ namespace internal
 			ptr = nullptr;
 		}
 
-		if (memory != VK_NULL_HANDLE) {
-			logicalDevice.freeMemory(memory, vulkanAllocator);
-			memory = VK_NULL_HANDLE;
-		}
+		OVE_DESTROY_HELPER(memory, freeMemory);
 
 		Chunk *stepper = pHead;
 		while (stepper != nullptr) {
@@ -160,7 +182,7 @@ namespace internal
 	Pool& Pool::operator=(Pool&& other) { OVE_MOVE_ASSIGNMENT_HELPER();	}
 
 	bool Pool::validMemoryType(uint32_t memoryTypeBits, vk::MemoryPropertyFlags memoryProperties) const {
-		return ((1u << memoryIndex) & memoryTypeBits) && ( (memoryFlags & memoryProperties) == memoryProperties );
+		return ((1u << memoryIndex) & memoryTypeBits) && ((memoryFlags & memoryProperties) == memoryProperties);
 	}
 
 	Allocation Pool::allocate(vk::DeviceSize allocationSize, vk::DeviceSize alignment) {
@@ -193,7 +215,7 @@ namespace internal
 			
 			vk::DeviceSize offset = stepper->offset + padSize;
 			void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
-			return Allocation::createPoolAllocation(memory, allocationSize, offset, hostPtr);
+			return Allocation::createPoolAllocation(memory, memoryIndex, allocationSize, offset, hostPtr);
 		}
 
 		// Found chunk that is larger than the required size
@@ -207,7 +229,7 @@ namespace internal
 
 			vk::DeviceSize offset = stepper->offset - totalSize + padSize;
 			void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
-			return Allocation::createPoolAllocation(memory, allocationSize, offset, hostPtr);
+			return Allocation::createPoolAllocation(memory, memoryIndex, allocationSize, offset, hostPtr);
 		}
 	}
 
@@ -270,7 +292,8 @@ internal::Allocation Allocator::allocateWithinPools(
 
 internal::Allocation Allocator::allocate(
 	const std::variant<vk::Buffer, vk::Image> &resource,
-	vk::MemoryPropertyFlags memoryProperties
+	vk::MemoryPropertyFlags memoryProperties,
+	vk::MemoryPropertyFlags optionalMemoryProperties
 ) noexcept {
 	vk::MemoryDedicatedRequirements dedicatedRequirements{};
 	vk::MemoryRequirements2 memoryRequirements2{ {}, &dedicatedRequirements };
@@ -291,7 +314,7 @@ internal::Allocation Allocator::allocate(
 		dedicatedRequirements.requiresDedicatedAllocation ||
 		(listenToDedicatedPreference && dedicatedRequirements.prefersDedicatedAllocation)
 	) {
-		return internal::allocateDedicatedAllocation(resource, memoryRequirements, memoryProperties, true);
+		return internal::allocateDedicatedAllocation(resource, memoryRequirements, memoryProperties, optionalMemoryProperties, true);
 	}
 
 	// Pool allocation
@@ -302,7 +325,7 @@ internal::Allocation Allocator::allocate(
 		}
 
 		// Create new pool
-		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryProperties, memoryRequirements.memoryTypeBits);
+		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryRequirements.memoryTypeBits, memoryProperties, {});
 		if (memoryTypeIndex == UINT32_MAX) {
 			return internal::Allocation::createFailedAllocation();
 		}
@@ -312,8 +335,10 @@ internal::Allocation Allocator::allocate(
 		// Try allocating again
 		allocation = allocateWithinPools(memoryRequirements, memoryProperties);
 		if (!allocation.successful()) {
-			oslFatal << "[BIG PROBLEMS IF YOU CAN READ THIS IN THE CONSOLE] "
-				<< "Failed to allocate after creating a new pool. allocationSize(" << Size(memoryRequirements.size) << "); poolSize(" << poolSize << ")";
+			oslFatal << "[YOU SHOULD NEVER BE ABLE TO READ THIS] "
+				<< "Failed to allocate after creating a new pool."
+				<< " allocationSize: " << Size(memoryRequirements.size)
+				<< "; poolSize: " << Size(poolSize);
 			return internal::Allocation::createFailedAllocation();
 		}
 

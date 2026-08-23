@@ -28,7 +28,7 @@ namespace internal
 	 * @param[in]	window					const ove::Window handle
 	 * @param[in]	numSwapchainImages		Number of swapchain images
 	 * @param[in]	preferredPresentMode	Presentation mode
-	 * @param[out]	pDetails		Pointer to a struct SwapchainDetails
+	 * @param[out]	pDetails				Pointer to a struct SwapchainDetails
 	 *
 	 * @return true if swapchain is supported and vice versa.
 	 */

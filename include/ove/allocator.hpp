@@ -8,13 +8,12 @@ namespace ove
 {
 
 namespace internal {
-	constexpr vk::DeviceSize defaultPoolSize = 128 << 20;
-
 	/**
 	 * @brief Singular chunk/block in the linked list
 	 */
 	struct Chunk {
-		vk::DeviceSize offset, size;
+		vk::DeviceSize offset;
+		vk::DeviceSize size;
 		bool occupied;
 		Chunk *pNext;
 
@@ -26,11 +25,12 @@ namespace internal {
 	 */
 	struct Allocation {
 	public:
-		bool isDedicatedAllocation = true;
 		vk::DeviceMemory memory = VK_NULL_HANDLE;
 		vk::DeviceSize size = 0;
 		vk::DeviceSize offset = 0;
 		void *mappedPointer = nullptr;
+		uint32_t memoryTypeIndex = UINT32_MAX;
+		bool isDedicatedAllocation = true;
 
 		/**
 		 * @brief Default constructor for failed state
@@ -47,30 +47,31 @@ namespace internal {
 		 */
 		static Allocation createDedicatedAllocation(
 			vk::DeviceMemory deviceMemory,
+			uint32_t memoryTypeIndex,
 			vk::DeviceSize allocationSize,
 			vk::DeviceSize memoryOffset,
 			void *mappedPointer
-		) noexcept {
-			return Allocation(true, deviceMemory, allocationSize, memoryOffset, mappedPointer);
-		}
+		) noexcept { return Allocation(true, deviceMemory, memoryTypeIndex, allocationSize, memoryOffset, mappedPointer); }
 
 		/**
 		 * @brief Static factory for allocation through a pool
 		 */
 		static Allocation createPoolAllocation(
 			vk::DeviceMemory deviceMemory,
+			uint32_t memoryTypeIndex,
 			vk::DeviceSize allocationSize,
 			vk::DeviceSize memoryOffset,
 			void *mappedPointer
-		) noexcept {
-			return Allocation(false, deviceMemory, allocationSize, memoryOffset, mappedPointer);
-		}
+		) noexcept { return Allocation(false, deviceMemory, memoryTypeIndex, allocationSize, memoryOffset, mappedPointer); }
 
 		/**
 		 * @brief Whether the allocation is successful
 		 */
 		bool successful() const noexcept { return memory != VK_NULL_HANDLE; }
 
+		/**
+		 * @brief Explicit boolean cast for success checking
+		 */
 		explicit operator bool() const noexcept { return successful(); }
 
 		/**
@@ -82,12 +83,14 @@ namespace internal {
 		Allocation(
 			bool isDedicatedAllocation,
 			vk::DeviceMemory deviceMemory,
+			uint32_t memoryTypeIndex,
 			vk::DeviceSize allocationSize,
 			vk::DeviceSize memoryOffset,
 			void *mappedPointer
 		) noexcept {
 			this->isDedicatedAllocation = isDedicatedAllocation;
 			this->memory = deviceMemory;
+			this->memoryTypeIndex = memoryTypeIndex;
 			this->size = allocationSize;
 			this->offset = memoryOffset;
 			this->mappedPointer = mappedPointer;
@@ -95,34 +98,38 @@ namespace internal {
 	};
 
 	/**
-	 * @brief Allocates memory for a dedicated allocation.
+	 * @brief Allocates memory for a dedicated allocation
 	 *
-	 * @param[in]	memoryRequirements		Memory requirement struct
-	 * @param[in]	memoryProperties		Memory property flags
+	 * @param[in]	resource					Buffer or Image to which the allocation will be bound to
+	 * @param[in]	memoryRequirements			Memory requirement struct
+	 * @param[in]	memoryProperties			Required memory property flags
+	 * @param[in]	optionalMemoryProperties	Optional memory property flags
+	 * @param[in]	logThroughAllocator			Verbose logging behavior
 	 *
 	 * @return internal::Allocation struct
 	 */
-	Allocation allocateDedicatedAllocation(
+	[[nodiscard]] Allocation allocateDedicatedAllocation(
 		const std::variant<vk::Buffer, vk::Image> &resource,
 		const vk::MemoryRequirements &memoryRequirements,
 		vk::MemoryPropertyFlags memoryProperties,
+		vk::MemoryPropertyFlags optionalMemoryProperties,
 		bool logThroughAllocator = false
 	) noexcept;
 
 	/**
-	 * @brief Frees a dedicated allocation.
+	 * @brief Frees a dedicated allocation
 	 *
 	 * @param[in]	allocation	Allocation to free
 	 */
 	void freeDedicatedAllocation(const Allocation &allocation) noexcept;
 
 	/**
-	 * @brief Singular memory pool, uses a implicit list allocator.
+	 * @brief Singular memory pool, uses an implicit list allocator
 	 */
 	class Pool {
 	public:
 		/**
-		 * @brief Pool constructor.
+		 * @brief Pool constructor
 		 *
 		 * @param[in]	size			Total memory size of the pool
 		 * @param[in]	memoryTypeIndex	The memory type to create the pool with
@@ -130,7 +137,7 @@ namespace internal {
 		Pool(vk::DeviceSize size, uint32_t memoryTypeIndex);
 
 		/**
-		 * @brief Official pool destructor, calls Pool::destruct().
+		 * @brief Destructor
 		 */
 		~Pool() { destroy(); }
 
@@ -145,27 +152,27 @@ namespace internal {
 		Pool& operator=(Pool&& other);
 
 		/**
-		 * @brief Checks whether the pool is suitable to allocate from.
+		 * @brief Checks whether the pool is suitable to allocate from
 		 *
 		 * @param[in]	memoryTypeBits		Valid memory type indices
 		 * @param[in]	memoryProperties	Required memory properties
 		 *
 		 * @return Suitability of the pool
 		 */
-		bool validMemoryType(uint32_t memoryTypeBits, vk::MemoryPropertyFlags memoryProperties) const;
+		[[nodiscard]] bool validMemoryType(uint32_t memoryTypeBits, vk::MemoryPropertyFlags memoryProperties) const;
 
 		/**
-		 * @brief Allocates from this pool.
+		 * @brief Allocates from this pool
 		 *
 		 * @param[in]	allocationSize	Size required
 		 * @param[in]	alignment		Alignment required
 		 *
 		 * @return Allocation details
 		 */
-		Allocation allocate(vk::DeviceSize allocationSize, vk::DeviceSize alignment);
+		[[nodiscard]] Allocation allocate(vk::DeviceSize allocationSize, vk::DeviceSize alignment);
 
 		/**
-		 * @brief Frees an allocation from the pool.
+		 * @brief Frees an allocation from the pool
 		 *
 		 * @param[in]	allocation	Allocation details
 		 *
@@ -207,16 +214,19 @@ namespace internal {
  */
 class Allocator {
 public:
+	static constexpr vk::DeviceSize defaultPoolSize = 64 << 20;
+
 	/**
 	 * @brief Allocator constructor.
 	 *
+	 * @param[in]	listenToDedicatedPreference		Whether the allocator should listen to a dedicated allocation preference
 	 * @param[in]	poolSize						Size of each of the pools the allocator will create
 	 * @param[in]	dedicatedAllocationThreshold	Allocations above this size will be dedicated allocations (50% by default)
 	 * @param[in]	maximumAllowedEmptyPools		The maximum number of empty pools the allocator can own, to speed up future allocations
 	 */
 	Allocator(
 		bool listenToDedicatedPreference = true,
-		vk::DeviceSize poolSize = internal::defaultPoolSize,
+		vk::DeviceSize poolSize = defaultPoolSize,
 		float dedicatedAllocationThreshold = 0.5f,
 		size_t maximumAllowedEmptyPools = 1
 	) :
@@ -245,7 +255,8 @@ public:
 	 */
 	internal::Allocation allocate(
 		const std::variant<vk::Buffer, vk::Image> &resource,
-		vk::MemoryPropertyFlags memoryProperties
+		vk::MemoryPropertyFlags memoryProperties,
+		vk::MemoryPropertyFlags optionalMemoryProperties
 	) noexcept;
 
 	/**

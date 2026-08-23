@@ -31,7 +31,7 @@ int main() {
 	ove::GLFWContext glfwContext;
 	ove::Instance instance(validationLayersEnabled);
 	ove::Window window(windowSize, "Oytov's Vulkan Engine");
-	ove::Device device(window);
+	ove::Device device(window.getSurface());
 	ove::Allocator allocator;
 	ove::Swapchain swapchain(window, 3, vk::PresentModeKHR::eFifo);
 	ove::FrameResourceManager frameResources(allocator, 2, windowSize, windowSize);
@@ -180,8 +180,8 @@ int main() {
 		// oslDebug << frame.renderTarget.getView() << frame.depthBuffer.getView() << swapchainImage.view;
 
 		frame.command->bindPipeline(vk::PipelineBindPoint::eGraphics, pipe);
-		vk::DeviceSize offsets[1] = {0};
-		frame.command.bindVertexBuffers(0, 1, &vertBuff, offsets);
+		std::array<vk::DeviceSize, 1> offsets = {0};
+		frame.command->bindVertexBuffers(0, vertBuff.getBuffer(), offsets);
 		frame.command->bindIndexBuffer(indBuff.getBuffer(), 0, vk::IndexType::eUint32);
 		frame.command->pushConstants(pipeLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
 		struct {

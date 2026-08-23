@@ -1,12 +1,11 @@
 #ifndef ove_commandBuffer_hpp
 #define ove_commandBuffer_hpp
-#include "ove/resourceObjects.hpp"
+#include "device.hpp"
 
 #include <vulkan/vulkan.hpp>
 
 namespace ove
 {
-//
 
 class Fence {
 public:
@@ -69,7 +68,7 @@ public:
 	/**
 	 * @brief Wait indefinitely on this fence, then reset it
 	 */
-	void waitAndReset() const { (void)waitAndReset(UINT64_MAX); }
+	void waitAndReset(void) const { (void)waitAndReset(UINT64_MAX); }
 
 private:
 	vk::Fence fence = VK_NULL_HANDLE;
@@ -81,8 +80,16 @@ private:
 
 class Semaphore {
 public:
+	/**
+	 * @brief ove::Semaphore constructor
+	 *
+	 * @param[in]	createInfo		Semaphore create info
+	 */
 	Semaphore(const vk::SemaphoreCreateInfo &createInfo = {});
 
+	/**
+	 * @brief Destructor
+	 */
 	~Semaphore() { destroy(); }
 
 	// Delete copy operators for RAII
@@ -113,17 +120,20 @@ private:
 };
 
 
-enum class QueueFamily {
-	graphics,
-	transfer,
-	present
-};
-
 class CommandBuffer;
 class CommandPool {
 public:
+	/**
+	 * @brief Command pool constructor
+	 *
+	 * @param[in]	flags		Command pool create flags
+	 * @param[in]	family		Which queue family the pool is made from
+	 */
 	CommandPool(vk::CommandPoolCreateFlags flags, QueueFamily family);
 
+	/**
+	 * @brief Destructor
+	 */
 	~CommandPool() { destroy(); }
 	
 	// Delete copy operators for RAII
@@ -171,6 +181,7 @@ private:
 	void destroy(void) noexcept;
 };
 
+
 class CommandBuffer {
 public:
 	~CommandBuffer() = default;
@@ -210,21 +221,6 @@ public:
 	 * @param[in]	fence	Fence to be signaled after command buffer completes execution
 	 */	
 	void submit(vk::Fence fence) const { submit(0, nullptr, nullptr, 0, nullptr, fence); }
-
-	/**
-	 * @brief Binds vertex buffers to a command buffer using ove::Buffers.
-	 *
-	 * @param[in]	firstBinding		Index of the first vertex input binding to be updated (within the command buffer)
-	 * @param[in]	bindingCount		Number of vertex buffers being bound
-	 * @param[in]	pVertexBuffers		Pointer to buffers as an ove::Buffer array
-	 * @param[in]	pOffsets			Pointer to an array of offsets within each buffer
-	 */
-	void bindVertexBuffers(
-		uint32_t firstBinding,
-		uint32_t bindingCount,
-		const Buffer *pVertexBuffers,
-		const vk::DeviceSize *pOffsets
-	) const noexcept;
 
 	// One render target, optional depth, todo: remove this
 	void beginBasicRendering(

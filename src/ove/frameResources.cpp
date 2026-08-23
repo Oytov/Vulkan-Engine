@@ -23,7 +23,7 @@ namespace internal
 	static inline Texture createDepthBuffer(ove::Allocator &allocator, vk::Extent2D renderTargetSize) {
 		return Texture(
 			allocator,
-			global::pDevice->getDepthStencilFormats().depth, vk::ImageTiling::eOptimal,
+			global::pDevice->depthStencilFormats.depth, vk::ImageTiling::eOptimal,
 			vk::ImageType::e2D, {renderTargetSize.width, renderTargetSize.height},
 			vk::SampleCountFlagBits::e4,
 			vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eTransientAttachment,

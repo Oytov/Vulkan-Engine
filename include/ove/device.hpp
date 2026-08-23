@@ -1,6 +1,6 @@
 #ifndef ove_device_hpp
 #define ove_device_hpp
-#include "ove/window.hpp"
+#include "ove/DeviceFeatures.hpp"
 
 #include <vulkan/vulkan.hpp>
 
@@ -13,6 +13,17 @@ struct DepthStencilFormats {
 	vk::Format depthStencil;
 };
 
+struct QueuesInfo {			// todo compute queues
+	uint32_t graphicsFamily, presentFamily, transferFamily;
+	vk::Queue graphics, present, transfer;		// todo support for multiple queues for each family
+};
+
+enum class QueueFamily {
+	graphics,
+	transfer,
+	present
+};
+
 /**
  * @brief Vulkan device wrapper.
  *
@@ -20,16 +31,16 @@ struct DepthStencilFormats {
  */
 class Device {
 public:
-	// todo: these shouldnt be public
-	uint32_t graphicsQueueFamily, presentQueueFamily, transferQueueFamily;
-	vk::Queue graphicsQueue, presentQueue, transferQueue;
+	const DepthStencilFormats& depthStencilFormats = formats;
+	const QueuesInfo& queues = _queues;
 
-	/**
-	 * @brief Constructs an ove::Device
-	 *
-	 * @param[in]	window					Reference to an ove::Window
-	 */
-	Device(const Window &window);
+	Device(
+		vk::SurfaceKHR surface,
+		const vk::ArrayProxy<const char*> &requiredExtensions = {},
+		const vk::ArrayProxy<const char*> &optionalExtensions = {},
+		DeviceFeatureFlags requiredFeatures = {},
+		DeviceFeatureFlags optionalFeatures = {}
+	);
 
 	/**
 	 * @brief Destructs an ove::Device.
@@ -57,22 +68,10 @@ public:
 	 */
 	const vk::PhysicalDeviceProperties &getPhysicalDeviceProps(void) const noexcept { return properties; }
 
-	DepthStencilFormats getDepthStencilFormats(void) const noexcept { return formats; }
-
 	/**
 	 * @brief Waits until device is idle
 	 */
 	void waitUntilIdle(void) const { logicalDevice.waitIdle(); }
-
-	/**
-	 * @brief Gets details needed for resource creation like buffers and images.
-	 *
-	 * @param[out]	pQueueFamilyIndexCount	Number of queue family indices in the array.
-	 * @param[out]	ppQueueFamilyIndices	Pointer to the array.
-	 *
-	 * @return Sharing mode for stuff like buffers and images.
-	 */
-	vk::SharingMode getGPUResourceSharingMode(uint32_t *pQueueFamilyIndexCount, const uint32_t **ppQueueFamilyIndices) const;
 
 private:
 	vk::Device			logicalDevice;
@@ -80,7 +79,7 @@ private:
 	vk::PhysicalDeviceProperties properties;
 	DepthStencilFormats formats;
 
-	uint32_t queueFamilyIndicesGPUResource[2];
+	QueuesInfo _queues;
 };
 
 namespace global

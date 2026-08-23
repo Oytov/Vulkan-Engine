@@ -44,8 +44,6 @@ bool chooseSwapchainDetails(
 		std::vector<vk::PresentModeKHR> presentModes = device.getSurfacePresentModesKHR(window.getSurface());
 
 		for (vk::PresentModeKHR preference : preferredPresentModes) {
-			oslDebug << "present mode preference: " << vk::to_string(preference);
-
 			if (std::find(presentModes.begin(), presentModes.end(), preference) != presentModes.end()) {
 				pDetails->presentMode = preference;
 				break;
@@ -127,7 +125,7 @@ void Swapchain::construct(
 		&_details
 	);
 
-	std::array queueFamilyIndices = {global::pDevice->graphicsQueueFamily, global::pDevice->presentQueueFamily};
+	std::array queueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.presentFamily};
 	vk::SharingMode sharingMode = vk::SharingMode::eExclusive;
 	if (queueFamilyIndices[0] != queueFamilyIndices[1])
 	 	sharingMode = vk::SharingMode::eConcurrent;
@@ -244,7 +242,7 @@ bool Swapchain::present(void) {
 		1, waitSemaphores,
 		1, &swapchain, &swapchainImageIndex
 	};
-	vk::Result res = global::pDevice->presentQueue.presentKHR(&presentInfo);
+	vk::Result res = global::pDevice->queues.present.presentKHR(&presentInfo);
 
 	// Recreate
 	if (res == vk::Result::eSuboptimalKHR || res == vk::Result::eErrorOutOfDateKHR) {

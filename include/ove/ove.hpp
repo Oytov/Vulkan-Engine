@@ -5,11 +5,11 @@
 #include "camera.hpp"
 #include "executionObjects.hpp"
 #include "device.hpp"
-#include "helper.hpp"
+#include "buffer.hpp"
 #include "instance.hpp"
 #include "pipeline.hpp"
 #include "frameResources.hpp"
-#include "resourceObjects.hpp"
+#include "texture.hpp"
 #include "swapchain.hpp"
 #include "window.hpp"
 
