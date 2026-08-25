@@ -81,76 +81,81 @@ protected:
 	friend Derived;
 };
 
-enum class DeviceFeatureFlagBits : uint64_t {
-	robustBufferAccess,
-	fullDrawIndexUint32,
-	imageCubeArray,
-	independentBlend,
-	geometryShader,
-	tessellationShader,
-	sampleRateShading,
-	dualSrcBlend,
-	logicOp,
-	multiDrawIndirect,
-	drawIndirectFirstInstance,
-	depthClamp,
-	depthBiasClamp,
-	fillModeNonSolid,
-	depthBounds,
-	wideLines,
-	largePoints,
-	alphaToOne,
-	multiViewport,
-	samplerAnisotropy,
-	textureCompressionETC2,
-	textureCompressionASTC_LDR,
-	textureCompressionBC,
-	occlusionQueryPrecise,
-	pipelineStatisticsQuery,
-	vertexPipelineStoresAndAtomics,
-	fragmentStoresAndAtomics,
-	shaderTessellationAndGeometryPointSize,
-	shaderImageGatherExtended,
-	shaderStorageImageExtendedFormats,
-	shaderStorageImageMultisample,
-	shaderStorageImageReadWithoutFormat,
-	shaderStorageImageWriteWithoutFormat,
-	shaderUniformBufferArrayDynamicIndexing,
-	shaderSampledImageArrayDynamicIndexing,
-	shaderStorageBufferArrayDynamicIndexing,
-	shaderStorageImageArrayDynamicIndexing,
-	shaderClipDistance,
-	shaderCullDistance,
-	shaderFloat64,
-	shaderInt64,
-	shaderInt16,
-	shaderResourceResidency,
-	shaderResourceMinLod,
-	sparseBinding,
-	sparseResidencyBuffer,
-	sparseResidencyImage2D,
-	sparseResidencyImage3D,
-	sparseResidency2Samples,
-	sparseResidency4Samples,
-	sparseResidency8Samples,
-	sparseResidency16Samples,
-	sparseResidencyAliased,
-	variableMultisampleRate,
-	inheritedQueries
+#define OVE_DEVICE_FEATURE_FLAGS \
+	X(robustBufferAccess) \
+	X(fullDrawIndexUint32) \
+	X(imageCubeArray) \
+	X(independentBlend) \
+	X(geometryShader) \
+	X(tessellationShader) \
+	X(sampleRateShading) \
+	X(dualSrcBlend) \
+	X(logicOp) \
+	X(multiDrawIndirect) \
+	X(drawIndirectFirstInstance) \
+	X(depthClamp) \
+	X(depthBiasClamp) \
+	X(fillModeNonSolid) \
+	X(depthBounds) \
+	X(wideLines) \
+	X(largePoints) \
+	X(alphaToOne) \
+	X(multiViewport) \
+	X(samplerAnisotropy) \
+	X(textureCompressionETC2) \
+	X(textureCompressionASTC_LDR) \
+	X(textureCompressionBC) \
+	X(occlusionQueryPrecise) \
+	X(pipelineStatisticsQuery) \
+	X(vertexPipelineStoresAndAtomics) \
+	X(fragmentStoresAndAtomics) \
+	X(shaderTessellationAndGeometryPointSize) \
+	X(shaderImageGatherExtended) \
+	X(shaderStorageImageExtendedFormats) \
+	X(shaderStorageImageMultisample) \
+	X(shaderStorageImageReadWithoutFormat) \
+	X(shaderStorageImageWriteWithoutFormat) \
+	X(shaderUniformBufferArrayDynamicIndexing) \
+	X(shaderSampledImageArrayDynamicIndexing) \
+	X(shaderStorageBufferArrayDynamicIndexing) \
+	X(shaderStorageImageArrayDynamicIndexing) \
+	X(shaderClipDistance) \
+	X(shaderCullDistance) \
+	X(shaderFloat64) \
+	X(shaderInt64) \
+	X(shaderInt16) \
+	X(shaderResourceResidency) \
+	X(shaderResourceMinLod) \
+	X(sparseBinding) \
+	X(sparseResidencyBuffer) \
+	X(sparseResidencyImage2D) \
+	X(sparseResidencyImage3D) \
+	X(sparseResidency2Samples) \
+	X(sparseResidency4Samples) \
+	X(sparseResidency8Samples) \
+	X(sparseResidency16Samples) \
+	X(sparseResidencyAliased) \
+	X(variableMultisampleRate) \
+	X(inheritedQueries)
+
+enum class DeviceFeatureFlags : uint64_t {
+	#define X(feature) feature,
+	OVE_DEVICE_FEATURE_FLAGS
+	#undef X
 };
 
-class DeviceFeatureFlags : public FlagHandler<DeviceFeatureFlagBits, DeviceFeatureFlags> {
-	using Base = FlagHandler<DeviceFeatureFlagBits, DeviceFeatureFlags>;
+class DeviceFeatures : public FlagHandler<DeviceFeatureFlags, DeviceFeatures> {
+	using Base = FlagHandler<DeviceFeatureFlags, DeviceFeatures>;
 
 public:
 	using Base::Base;
 
-	DeviceFeatureFlags(const vk::PhysicalDeviceFeatures& featuresStruct);
+	DeviceFeatures(const vk::PhysicalDeviceFeatures& featuresStruct) noexcept;
 
 	operator vk::PhysicalDeviceFeatures() const noexcept;
-};
 
-// constexpr DeviceFeatureFlags getPresentDeviceFeatures(const vk::PhysicalDeviceFeatures& available, DeviceFeatureFlags requested) noexcept;
+	friend std::ostream& operator<<(std::ostream& os, const DeviceFeatures& deviceFeatures);
+};
 
 }
 

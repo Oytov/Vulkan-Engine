@@ -1,7 +1,7 @@
 #include "ove/buffer.hpp"
 #include "ove/internal/internal.hpp"
 
-#define _nonCoherentAtomSize (global::pDevice->getPhysicalDeviceProps().limits.nonCoherentAtomSize)
+#define _nonCoherentAtomSize (global::pDevice->properties.limits.nonCoherentAtomSize)
 
 namespace ove
 {
@@ -54,15 +54,17 @@ void Buffer::construct(
 	this->pAllocator = pAllocator;
 
 	{// Create buffer
-	const uint32_t *pQueueFamilyIndices;
-	vk::SharingMode sharingMode = graphicsTransferSharingMode(&pQueueFamilyIndices);
+	std::array involvedQueueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.transferFamily};
+	uint32_t queueFamilyIndexCount;
+	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()];
+	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices);
 
 	vk::BufferCreateInfo createInfo {
 		{},
 		size,
 		bufferUsage,
 		sharingMode,
-		2, pQueueFamilyIndices
+		queueFamilyIndexCount, queueFamilyIndices
 	};
 	vk::Result res = logicalDevice.createBuffer(&createInfo, vulkanAllocator, &buffer);
 
@@ -123,7 +125,7 @@ StagingBuffer::StagingBuffer(vk::DeviceSize stagingBufferSize) :
 	),
 	cmdPool(
 		vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
-		ove::QueueFamily::transfer
+		global::pDevice->queues.transfer[0], global::pDevice->queues.transferFamily
 	),
 	cmdBuff(cmdPool.allocateCommandBuffer())
 {}

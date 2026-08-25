@@ -31,11 +31,6 @@
 namespace ove
 {
 
-namespace internal
-{
-inline std::array<uint32_t, 2> queueFamilyIndices = {UINT32_MAX, UINT32_MAX};
-}
-
 constexpr auto vulkanApiVersion = vk::ApiVersion13;
 
 constexpr vk::AllocationCallbacks *vulkanAllocator = nullptr;
@@ -49,7 +44,7 @@ static inline size_t roundUp(size_t x, size_t multiple) {
 /**
  * @brief Chooses a supported depth stencil format from the given list
  */
-static inline vk::Format chooseDepthStencilFormatFrom(
+[[nodiscard]] static inline vk::Format chooseDepthStencilFormatFrom(
 	vk::PhysicalDevice physicalDevice,
 	const vk::ArrayProxy<vk::Format> &formats
 ) {
@@ -88,18 +83,28 @@ static inline vk::Format chooseDepthStencilFormatFrom(
 	return out;
 }
 
-[[nodiscard]] static inline vk::SharingMode graphicsTransferSharingMode(const uint32_t **ppQueueFamilyIndices) {		// Todo i hate this
-	if (internal::queueFamilyIndices[0] == UINT32_MAX) {
-		internal::queueFamilyIndices[0] = global::pDevice->queues.graphicsFamily;
-		internal::queueFamilyIndices[1] = global::pDevice->queues.transferFamily;
+[[nodiscard]] static inline vk::SharingMode getSharingMode(
+	const vk::ArrayProxy<uint32_t> &queueFamilies,
+	uint32_t *pQueueFamilyIndexCount,
+	uint32_t queueFamilyIndices[]
+) {
+	*pQueueFamilyIndexCount = 0;
+
+	for (uint32_t queueFamilyIndex : queueFamilies) {
+		bool queueFamilyIndexPresent = false;
+		for (uint32_t i = 0; i < *pQueueFamilyIndexCount; i++) {
+			if (queueFamilyIndices[i] == queueFamilyIndex) {
+				queueFamilyIndexPresent = true;
+				break;
+			}
+		}
+
+		if (!queueFamilyIndexPresent) {
+			queueFamilyIndices[(*pQueueFamilyIndexCount)++] = queueFamilyIndex;
+		}
 	}
 
-	if (global::pDevice->queues.graphicsFamily == global::pDevice->queues.transferFamily) {
-		return vk::SharingMode::eExclusive;
-	}
-
-	*ppQueueFamilyIndices = internal::queueFamilyIndices.data();
-	return vk::SharingMode::eConcurrent;
+	return *pQueueFamilyIndexCount == 1 ? vk::SharingMode::eExclusive : vk::SharingMode::eConcurrent;
 }
 
 }

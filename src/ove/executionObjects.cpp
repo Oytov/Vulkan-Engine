@@ -66,28 +66,9 @@ Semaphore& Semaphore::operator=(Semaphore&& other) { OVE_MOVE_ASSIGNMENT_HELPER(
 
 /*-------------------------------Command Pool--------------------------------*/
 
-CommandPool::CommandPool(vk::CommandPoolCreateFlags flags, QueueFamily family) : flags(flags) {
+CommandPool::CommandPool(vk::CommandPoolCreateFlags flags, vk::Queue queue, uint32_t queueFamily) : queue(queue), flags(flags) {
 	if (global::pDevice == nullptr) throw std::runtime_error("Vulkan device hasn't been initialized yet");
-
-	vk::CommandPoolCreateInfo createInfo{};
-	createInfo.flags = flags;
-
-	switch (family) {
-	case QueueFamily::graphics:
-		queue = global::pDevice->queues.graphics;
-		createInfo.queueFamilyIndex = global::pDevice->queues.graphicsFamily;
-		break;
-	case QueueFamily::transfer:
-		queue = global::pDevice->queues.transfer;
-		createInfo.queueFamilyIndex = global::pDevice->queues.transferFamily;
-		break;
-	case QueueFamily::present:
-		queue = global::pDevice->queues.present;
-		createInfo.queueFamilyIndex = global::pDevice->queues.presentFamily;
-		break;
-	}
-
-	pool = logicalDevice.createCommandPool(createInfo, vulkanAllocator);
+	pool = logicalDevice.createCommandPool({ flags, queueFamily }, vulkanAllocator);
 }
 
 void CommandPool::move(CommandPool &other) noexcept {

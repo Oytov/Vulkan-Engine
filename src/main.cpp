@@ -51,6 +51,11 @@ int main() {
 
 
 	// Create buffer
+	ove::Buffer vertBuff;
+	ove::Buffer indBuff;
+	uint32_t indicesCount;
+
+	{
 	std::vector<Vertex> vertices;
 	std::vector<uint32_t> indices;
 	constexpr int maxCoord = 32;
@@ -79,16 +84,16 @@ int main() {
 		}
 	}
 	uint32_t vertCount = vertices.size();
-	uint32_t indicesCount = indices.size();
+	indicesCount = indices.size();
 
-	ove::Buffer vertBuff(
+	vertBuff = ove::Buffer(
 		allocator,
 		sizeof(Vertex) * vertCount,
 		vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eTransferDst,
 		vk::MemoryPropertyFlagBits::eDeviceLocal
 	);
 
-	ove::Buffer indBuff(
+	indBuff = ove::Buffer(
 		allocator,
 		sizeof(uint32_t) * indicesCount,
 		vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst,
@@ -102,6 +107,7 @@ int main() {
 	}
 
 	oslDebug << "vertCount: " << vertCount << "; indicesCount: " << indicesCount;
+	}
 
 	float aspect = static_cast<float>(window.getFramebufferExtent().width) / window.getFramebufferExtent().height;
 	ove::Camera::FirstPerson camera(glm::radians(70.0f), aspect, {-10.0f, 0.0f, 1.0f});

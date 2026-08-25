@@ -146,7 +146,7 @@ FrameResourceManager::FrameResourceManager(
 	maxFramesInFlight(numFramesInFlight),
 	maxRenderTargetSize(maximumRenderTargetSize),
 	renderTargetSize(renderTargetSize),
-	commandPool(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, QueueFamily::graphics)
+	commandPool(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, global::pDevice->queues.graphics[0], global::pDevice->queues.graphicsFamily)
 {
 	// Create per frame resources
 	frameResources.reserve(maxFramesInFlight);

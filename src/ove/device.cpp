@@ -21,13 +21,13 @@ namespace internal
 	std::vector<const char*> requiredExtensions = {vk::KHRSwapchainExtensionName};
 	std::vector<const char*> optionalExtensions = {};
 
-	DeviceFeatureFlags requiredFeatures{};
-	DeviceFeatureFlags optionalFeatures{};
+	DeviceFeatures requiredFeatures{};
+	DeviceFeatures optionalFeatures{};
 }
 
 struct DeviceOptionalSupportScore {
 	uint32_t extensions;
-	DeviceFeatureFlags supportedOptionalFeatures;
+	DeviceFeatures supportedOptionalFeatures;
 };
 
 static std::optional<DeviceOptionalSupportScore> isPhysicalDeviceSuitable(
@@ -36,8 +36,8 @@ static std::optional<DeviceOptionalSupportScore> isPhysicalDeviceSuitable(
 
 	const vk::ArrayProxy<const char*> &requiredExtensions,
 	const vk::ArrayProxy<const char*> &optionalExtensions,
-	DeviceFeatureFlags requiredFeatures,
-	DeviceFeatureFlags optionalFeatures
+	DeviceFeatures requiredFeatures,
+	DeviceFeatures optionalFeatures
 ) {
 	{// Present queue support
 	auto queueFamilies = physicalDevice.getQueueFamilyProperties();
@@ -56,12 +56,12 @@ static std::optional<DeviceOptionalSupportScore> isPhysicalDeviceSuitable(
 	}
 
 	uint32_t optionalExtensionsSupported = 0;
-	DeviceFeatureFlags supportedOptionalFeatures;
+	DeviceFeatures supportedOptionalFeatures;
 	{// Device extensions and features
 	vk::PhysicalDeviceDynamicRenderingFeatures dynamicRenderingFeatures {};
 	vk::PhysicalDeviceFeatures2 deviceFeatures2 { {}, &dynamicRenderingFeatures };
 	physicalDevice.getFeatures2(&deviceFeatures2);
-	DeviceFeatureFlags physicalDeviceFeatureFlags = deviceFeatures2.features;
+	DeviceFeatures physicalDeviceFeatureFlags = deviceFeatures2.features;
 
 	auto availableExtensions = physicalDevice.enumerateDeviceExtensionProperties();
 
@@ -245,8 +245,8 @@ Device::Device(
 	vk::SurfaceKHR surface,
 		const vk::ArrayProxy<const char*> &requiredExtensions,
 		const vk::ArrayProxy<const char*> &optionalExtensions,
-		DeviceFeatureFlags requiredFeatures,
-		DeviceFeatureFlags optionalFeatures
+		DeviceFeatures requiredFeatures,
+		DeviceFeatures optionalFeatures
 ) {
 	if (global::pDevice != nullptr) {
 		throw std::runtime_error("Device already created");
@@ -259,14 +259,14 @@ Device::Device(
 	std::vector<const char*> supportedOptionalExtensions;
 
 	// Device Features
-	DeviceFeatureFlags allRequiredDeviceFeatures = internal::requiredFeatures | requiredFeatures;
-	DeviceFeatureFlags supportedOptionalFeatures;
+	DeviceFeatures allRequiredDeviceFeatures = internal::requiredFeatures | requiredFeatures;
+	DeviceFeatures supportedOptionalFeatures;
 
 	{// Choose physical device and get supported optional extensions and features
 	std::vector<const char*> allOptionalDeviceExtensions = internal::optionalExtensions;
 	allOptionalDeviceExtensions.insert(allOptionalDeviceExtensions.end(), optionalExtensions.begin(), optionalExtensions.end());
 
-	DeviceFeatureFlags allOptionalDeviceFeatures = internal::optionalFeatures | optionalFeatures;
+	DeviceFeatures allOptionalDeviceFeatures = internal::optionalFeatures | optionalFeatures;
 	std::vector<vk::PhysicalDevice> physicalDevices = global::pInstance->getInstance().enumeratePhysicalDevices();
 
 	// Iterate through all devices
@@ -294,17 +294,18 @@ Device::Device(
 	{// Create logical device and get queues
 	DeviceQueueSetup queueSetup = buildDeviceQueueCreateInfos(physicalDevice, surface, {});		// Todo: user input queue counts
 
-	std::vector<const char*> &deviceExtensions = allRequiredDeviceExtensions;
-	deviceExtensions.insert(deviceExtensions.end(), supportedOptionalExtensions.begin(), supportedOptionalExtensions.end());
+	_deviceExtensions = allRequiredDeviceExtensions;
+	_deviceExtensions.insert(_deviceExtensions.end(), supportedOptionalExtensions.begin(), supportedOptionalExtensions.end());
 
-	vk::PhysicalDeviceFeatures deviceFeatures = allRequiredDeviceFeatures | supportedOptionalFeatures;
+	_deviceFeatures = allRequiredDeviceFeatures | supportedOptionalFeatures;
+	vk::PhysicalDeviceFeatures deviceFeaturesStruct = deviceFeatures;
 	vk::PhysicalDeviceDynamicRenderingFeatures dynamicRendering {vk::True};
 	vk::DeviceCreateInfo createInfo {
 		{},
 		static_cast<uint32_t>(queueSetup.createInfos.size()), queueSetup.createInfos.data(),
 		0, nullptr,
 		static_cast<uint32_t>(deviceExtensions.size()), deviceExtensions.data(),
-		&deviceFeatures,
+		&deviceFeaturesStruct,
 		&dynamicRendering
 	};
 
@@ -314,12 +315,19 @@ Device::Device(
 	
 	// Get device queues
 	_queues.graphicsFamily = queueSetup.queueFamilies.graphics;
+	for (uint32_t queueIndex : queueSetup.indices.graphics) {
+		_queues.graphics.push_back(logicalDevice.getQueue(queues.graphicsFamily, queueIndex));
+	}
+	
 	_queues.presentFamily  = queueSetup.queueFamilies.present;
-	_queues.transferFamily = queueSetup.queueFamilies.transfer;
+	for (uint32_t queueIndex : queueSetup.indices.present) {
+		_queues.present.push_back(logicalDevice.getQueue(queues.presentFamily, queueIndex));
+	}
 
-	_queues.graphics = logicalDevice.getQueue(queues.graphicsFamily, queueSetup.indices.graphics[0]);
-	_queues.present  = logicalDevice.getQueue(queues.presentFamily,  queueSetup.indices.present[0]);
-	_queues.transfer = logicalDevice.getQueue(queues.transferFamily, queueSetup.indices.transfer[0]);
+	_queues.transferFamily = queueSetup.queueFamilies.transfer;
+	for (uint32_t queueIndex : queueSetup.indices.transfer) {
+		_queues.transfer.push_back(logicalDevice.getQueue(queues.transferFamily, queueIndex));
+	}
 	}
 	}
 
@@ -389,7 +397,7 @@ Device::Device(
 	}
 	}
 
-	properties = physicalDevice.getProperties();
+	_properties = physicalDevice.getProperties();
 
 	oslInfo << "Logical device created";
 	global::pDevice = this;

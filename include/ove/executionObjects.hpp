@@ -1,7 +1,5 @@
 #ifndef ove_commandBuffer_hpp
 #define ove_commandBuffer_hpp
-#include "device.hpp"
-
 #include <vulkan/vulkan.hpp>
 
 namespace ove
@@ -126,10 +124,11 @@ public:
 	/**
 	 * @brief Command pool constructor
 	 *
-	 * @param[in]	flags		Command pool create flags
-	 * @param[in]	family		Which queue family the pool is made from
+	 * @param[in]	flags			Command pool create flags
+	 * @param[in]	queue			Which queue the pool is made from
+	 * @param[in]	queueFamily		Family index of the queue
 	 */
-	CommandPool(vk::CommandPoolCreateFlags flags, QueueFamily family);
+	CommandPool(vk::CommandPoolCreateFlags flags, vk::Queue queue, uint32_t queueFamily);
 
 	/**
 	 * @brief Destructor

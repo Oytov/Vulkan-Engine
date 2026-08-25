@@ -125,10 +125,10 @@ void Swapchain::construct(
 		&_details
 	);
 
-	std::array queueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.presentFamily};
-	vk::SharingMode sharingMode = vk::SharingMode::eExclusive;
-	if (queueFamilyIndices[0] != queueFamilyIndices[1])
-	 	sharingMode = vk::SharingMode::eConcurrent;
+	std::array involvedQueueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.presentFamily};
+	uint32_t queueFamilyIndexCount;
+	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()];
+	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices);
 
 	swapchain = logicalDevice.createSwapchainKHR(
 		{
@@ -141,7 +141,7 @@ void Swapchain::construct(
 			1,
 			vk::ImageUsageFlagBits::eColorAttachment,
 			sharingMode,
-			queueFamilyIndices.size(), queueFamilyIndices.data(),
+			queueFamilyIndexCount, queueFamilyIndices,
 			details.surfaceCapabilities.currentTransform,
 			vk::CompositeAlphaFlagBitsKHR::eOpaque,
 			details.presentMode,
@@ -242,7 +242,7 @@ bool Swapchain::present(void) {
 		1, waitSemaphores,
 		1, &swapchain, &swapchainImageIndex
 	};
-	vk::Result res = global::pDevice->queues.present.presentKHR(&presentInfo);
+	vk::Result res = global::pDevice->queues.present[0].presentKHR(&presentInfo);
 
 	// Recreate
 	if (res == vk::Result::eSuboptimalKHR || res == vk::Result::eErrorOutOfDateKHR) {

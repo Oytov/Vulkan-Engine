@@ -89,8 +89,10 @@ void Texture::construct(
 	default:;
 	}
 
-	const uint32_t *pQueueFamilyIndices;
-	vk::SharingMode sharingMode = graphicsTransferSharingMode(&pQueueFamilyIndices);
+	std::array involvedQueueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.transferFamily};
+	uint32_t queueFamilyIndexCount;
+	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()];
+	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices);
 
 	vk::ImageCreateInfo createInfo {
 		{},
@@ -102,7 +104,7 @@ void Texture::construct(
 		imageTiling,
 		imageUsage,
 		sharingMode,
-		2, pQueueFamilyIndices,
+		queueFamilyIndexCount, queueFamilyIndices,
 		vk::ImageLayout::eUndefined
 	};
 

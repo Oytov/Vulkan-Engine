@@ -15,13 +15,7 @@ struct DepthStencilFormats {
 
 struct QueuesInfo {			// todo compute queues
 	uint32_t graphicsFamily, presentFamily, transferFamily;
-	vk::Queue graphics, present, transfer;		// todo support for multiple queues for each family
-};
-
-enum class QueueFamily {
-	graphics,
-	transfer,
-	present
+	std::vector<vk::Queue> graphics, present, transfer;
 };
 
 /**
@@ -31,6 +25,10 @@ enum class QueueFamily {
  */
 class Device {
 public:
+	const std::vector<const char*> &deviceExtensions = _deviceExtensions;
+	const DeviceFeatures &deviceFeatures = _deviceFeatures;
+
+	const vk::PhysicalDeviceProperties &properties = _properties;
 	const DepthStencilFormats& depthStencilFormats = formats;
 	const QueuesInfo& queues = _queues;
 
@@ -38,8 +36,8 @@ public:
 		vk::SurfaceKHR surface,
 		const vk::ArrayProxy<const char*> &requiredExtensions = {},
 		const vk::ArrayProxy<const char*> &optionalExtensions = {},
-		DeviceFeatureFlags requiredFeatures = {},
-		DeviceFeatureFlags optionalFeatures = {}
+		DeviceFeatures requiredFeatures = {},
+		DeviceFeatures optionalFeatures = {}
 	);
 
 	/**
@@ -64,11 +62,6 @@ public:
 	const vk::PhysicalDevice &getPhysicalDevice(void) const noexcept { return physicalDevice; }
 
 	/**
-	 * @brief Returns a const reference to the vk::PhysicalDeviceProperties
-	 */
-	const vk::PhysicalDeviceProperties &getPhysicalDeviceProps(void) const noexcept { return properties; }
-
-	/**
 	 * @brief Waits until device is idle
 	 */
 	void waitUntilIdle(void) const { logicalDevice.waitIdle(); }
@@ -76,11 +69,14 @@ public:
 private:
 	vk::Device			logicalDevice;
 	vk::PhysicalDevice	physicalDevice;
-	vk::PhysicalDeviceProperties properties;
-	DepthStencilFormats formats;
 
+	std::vector<const char*> _deviceExtensions;
+	DeviceFeatures _deviceFeatures;
+	vk::PhysicalDeviceProperties _properties;
+	DepthStencilFormats formats;
 	QueuesInfo _queues;
 };
+
 
 namespace global
 {
