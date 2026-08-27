@@ -26,7 +26,7 @@ struct ImageViewCreateInfo {
 
 class Texture {
 public:
-	Texture() noexcept {}
+	Texture(void) noexcept {}
 
 	/**
 	 * @brief Creates a texture with memory allocated through an ove::Allocator
@@ -145,6 +145,36 @@ private:
 	);
 
 	void move(Texture &other) noexcept;
+};
+
+class Sampler {
+public:
+	Sampler(
+		vk::Filter filter,
+		vk::SamplerMipmapMode mipmapMode,
+		float maxSamplerAnisotropy = 1.0f,
+		vk::SamplerAddressMode addressMode = vk::SamplerAddressMode::eRepeat
+	);
+	
+	~Sampler() { destroy(); }
+
+	// Delete copy operators for RAII
+	Sampler(const Sampler&) = delete;
+	Sampler& operator=(const Sampler&) = delete;
+
+	// Move constructor
+	Sampler(Sampler&& other) noexcept { move(other); }
+
+	// Move assignment
+	Sampler& operator=(Sampler&& other) noexcept;
+
+	operator vk::Sampler() const noexcept { return sampler; }
+
+private:
+	vk::Sampler sampler;
+
+	void move(Sampler &other) noexcept;
+	void destroy(void) noexcept;
 };
 
 }

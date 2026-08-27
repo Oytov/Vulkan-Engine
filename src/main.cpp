@@ -1,9 +1,10 @@
+// #include "stb/stb_image.h"
+
 #include "OytovSimpleLogging.hpp"
 
 #include <ove/ove.hpp>
 
 #define SPEED (1.0f / 180.0f)
-
 #define DOTS_PER_360 (17.2f * 1000.0f)
 
 struct Vertex {
@@ -31,26 +32,16 @@ int main() {
 	ove::GLFWContext glfwContext;
 	ove::Instance instance(validationLayersEnabled);
 	ove::Window window(windowSize, "Oytov's Vulkan Engine");
-	ove::Device device(window.getSurface());
+	ove::Device device(window.getSurface(), {}, {}, ove::DeviceFeatureFlags::samplerAnisotropy);
 	ove::Allocator allocator;
 	ove::Swapchain swapchain(window, 3, vk::PresentModeKHR::eFifo);
 	ove::FrameResourceManager frameResources(allocator, 2, windowSize, windowSize);
 
 	glfwSetKeyCallback(window, key_callback);
 
-	// Create pipeline
-	std::array<vk::DescriptorSetLayout, 0> descriptorSets;
-	std::array ranges = {
-		vk::PushConstantRange{vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4)},
-		vk::PushConstantRange{vk::ShaderStageFlagBits::eFragment, 64, 32},
-	};
-
-	ove::PipelineCache pipelineCache("shaders/cache.bin", true);
-	ove::PipelineLayout pipeLayout(descriptorSets, ranges);
-	ove::Pipeline pipe = createPipeline(swapchain, pipelineCache, pipeLayout);
-
-
 	// Create buffer
+	ove::StagingBuffer staging;
+
 	ove::Buffer vertBuff;
 	ove::Buffer indBuff;
 	uint32_t indicesCount;
@@ -99,15 +90,64 @@ int main() {
 		vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst,
 		vk::MemoryPropertyFlagBits::eDeviceLocal
 	);
-
-	{
-	ove::StagingBuffer staging;
-	staging.bufferUpload(vertices.size() * sizeof(vertices[0]), vertices.data(), vertBuff);
-	staging.bufferUpload(indices.size() * sizeof(indices[0]), indices.data(), indBuff);
-	}
+	
+	staging.bufferUpload(vertices.size() * sizeof(vertices[0]), vertices.data(), vertBuff.getBuffer());
+	staging.bufferUpload(indices.size() * sizeof(indices[0]), indices.data(), indBuff.getBuffer());
 
 	oslDebug << "vertCount: " << vertCount << "; indicesCount: " << indicesCount;
 	}
+
+	ove::Texture texture;
+	{// Texture
+	ove::CommandPool tempPool(vk::CommandPoolCreateFlagBits::eTransient, device.queues.graphics[0], device.queues.graphicsFamily);
+	auto tempCmd = tempPool.allocateCommandBuffer();
+	ove::Fence tempFence;
+	texture = ove::loadFromFile(&allocator, staging, tempCmd, tempFence, "texture.jpg", 8);
+	}
+
+	ove::Sampler sampler(vk::Filter::eLinear, vk::SamplerMipmapMode::eLinear, 16.0f);
+
+	// Descriptor sets
+	ove::DescriptorSetLayout setLayout({
+		{ 0, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment },
+		{ 1, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment }
+	});
+
+	ove::DescriptorPool descPool(1, {{vk::DescriptorType::eSampler, 1}, {vk::DescriptorType::eSampledImage, 1}});
+	vk::DescriptorSet descSet = descPool.allocate(setLayout);
+
+	{// Writing descriptor sets
+	vk::DescriptorImageInfo samplerInfo { sampler };
+	vk::DescriptorImageInfo imageInfo { {}, texture.getView(), vk::ImageLayout::eShaderReadOnlyOptimal };
+	vk::WriteDescriptorSet descriptorWrites[] = {
+		{
+			descSet,
+			0, 0, 1,
+			vk::DescriptorType::eSampler,
+			&samplerInfo
+		},
+		{
+			descSet,
+			1, 0, 1,
+			vk::DescriptorType::eSampledImage,
+			&imageInfo
+		}
+	};
+	device.getLogicalDevice().updateDescriptorSets(descriptorWrites, {});
+	}
+
+
+	// Create pipeline
+	vk::DescriptorSetLayout descriptorSets[] = { setLayout };
+	vk::PushConstantRange ranges[] = {
+		{ vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4) },
+		{ vk::ShaderStageFlagBits::eFragment, 64, 32 },
+	};
+
+	ove::PipelineCache pipelineCache("shaders/cache.bin", true);
+	ove::PipelineLayout pipeLayout(descriptorSets, ranges);
+	ove::Pipeline pipe = createPipeline(swapchain, pipelineCache, pipeLayout);
+
 
 	float aspect = static_cast<float>(window.getFramebufferExtent().width) / window.getFramebufferExtent().height;
 	ove::Camera::FirstPerson camera(glm::radians(70.0f), aspect, {-10.0f, 0.0f, 1.0f});
@@ -189,6 +229,7 @@ int main() {
 		std::array<vk::DeviceSize, 1> offsets = {0};
 		frame.command->bindVertexBuffers(0, vertBuff.getBuffer(), offsets);
 		frame.command->bindIndexBuffer(indBuff.getBuffer(), 0, vk::IndexType::eUint32);
+		frame.command->bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeLayout, 0, descSet, {});
 		frame.command->pushConstants(pipeLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
 		struct {
 			glm::vec3 sun;

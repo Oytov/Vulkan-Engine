@@ -1,19 +1,17 @@
 #include "ove/buffer.hpp"
 #include "ove/internal/internal.hpp"
 
-#define _nonCoherentAtomSize (global::pDevice->properties.limits.nonCoherentAtomSize)
-
 namespace ove
 {
 
 void Buffer::move(Buffer &other) noexcept {
+	OVE_MOVE_HELPER(buffer);
+
 	pAllocator = other.pAllocator;
 	allocation = other.allocation;
-	buffer = other.buffer;
 
 	other.pAllocator = nullptr;
 	other.allocation = internal::Allocation::createFailedAllocation();
-	other.buffer = VK_NULL_HANDLE;
 }
 
 void Buffer::destroy(void) noexcept {
@@ -22,10 +20,7 @@ void Buffer::destroy(void) noexcept {
 		view = VK_NULL_HANDLE;
 	}
 
-	if (buffer != VK_NULL_HANDLE) {
-		logicalDevice.destroyBuffer(buffer);
-		buffer = VK_NULL_HANDLE;
-	}
+	OVE_DESTROY_HELPER(buffer, destroyBuffer);
 
 	if (allocation.successful()) {
 		if (allocation.isDedicatedAllocation) {
@@ -112,47 +107,6 @@ void Buffer::construct(
 			destroy();
 			throw vk::SystemError(res, "logicalDevice.createBufferView()");
 		}
-	}
-}
-
-StagingBuffer::StagingBuffer(vk::DeviceSize stagingBufferSize) :
-	stagingBufferSize(roundUp(stagingBufferSize, _nonCoherentAtomSize)),
-	buffer(
-		stagingBufferSize,
-		vk::BufferUsageFlagBits::eTransferSrc,
-		vk::MemoryPropertyFlagBits::eHostVisible,
-		vk::MemoryPropertyFlagBits::eHostCached
-	),
-	cmdPool(
-		vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
-		global::pDevice->queues.transfer[0], global::pDevice->queues.transferFamily
-	),
-	cmdBuff(cmdPool.allocateCommandBuffer())
-{}
-
-void StagingBuffer::bufferUpload(size_t srcSize, const void *pSrc, Buffer &dst, vk::DeviceSize offset) {
-	size_t totalSize = std::min(srcSize, dst.getAllocationInfo().size - offset);
-
-	for (size_t i = 0; i < totalSize; i += stagingBufferSize) {
-		size_t copySize = std::min(stagingBufferSize, srcSize - i);
-		std::memcpy(buffer.getAllocationInfo().mappedPointer, static_cast<const char*>(pSrc) + i, copySize);
-
-		vk::DeviceSize flushSize = roundUp(copySize, _nonCoherentAtomSize);
-		logicalDevice.flushMappedMemoryRanges(vk::MappedMemoryRange{
-			buffer.getAllocationInfo().memory,
-			0,
-			flushSize
-		});
-
-		// Record command buffer
-		cmdBuff->begin({vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
-		cmdBuff->copyBuffer(buffer.getBuffer(), dst.getBuffer(), vk::BufferCopy{0, i + offset, copySize});
-		cmdBuff->end();
-
-		// Submit and wait on command buffer
-		cmdBuff.submit(fence);
-		fence.waitAndReset();
-		cmdBuff->reset();
 	}
 }
 

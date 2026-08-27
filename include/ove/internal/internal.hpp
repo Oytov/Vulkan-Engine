@@ -10,7 +10,7 @@
 #endif
 
 // Todo: cross compiler support
-#define OVE_ALLOCA(Type, count) reinterpret_cast<Type*>(alloca(sizeof(Type) * count))
+#define OVE_ALLOCA(Type, count) reinterpret_cast<Type*>(alloca(sizeof(Type) * (count)))
 
 #define OVE_MOVE_HELPER(attribName)		\
 	attribName = other.attribName;		\

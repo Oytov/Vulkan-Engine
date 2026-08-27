@@ -5,6 +5,9 @@ layout(location = 1) in vec3 fragPos;
 
 layout(location = 0) out vec4 outColor;
 
+layout(set = 0, binding = 0) uniform sampler texSampler;
+layout(set = 0, binding = 1) uniform texture2D texImage;
+
 layout(push_constant) uniform PushConstants {
 	layout(offset = 64) vec3 sun;
 	layout(offset = 80) vec3 cameraPos;
@@ -34,5 +37,7 @@ void main() {
 
     // outColor = vec4(light * color, 1.0);
 
-	outColor = vec4(fragNormal, 1.0);
+	// outColor = vec4(fragNormal, 1.0);
+
+	outColor = texture(sampler2D(texImage, texSampler), fragPos.xy);
 }

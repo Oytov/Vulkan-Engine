@@ -241,6 +241,12 @@ public:
 
 	void setViewportAndScissor(vk::Extent2D renderArea) const noexcept;
 
+	void buildMipMaps(
+		vk::Extent2D resolution,
+		uint32_t mipLevels,
+		vk::Image image
+	);
+
 private:
 	vk::Queue queue;
 	vk::CommandBuffer buffer;

@@ -32,6 +32,17 @@ public:
 	const DepthStencilFormats& depthStencilFormats = formats;
 	const QueuesInfo& queues = _queues;
 
+	// Todo: non present capable constructor
+
+	/**
+	 * @brief Creates a device with present support
+	 *
+	 * @param[in]	surface					Used to query present support
+	 * @param[in]	requiredExtensions		Required device extensions
+	 * @param[in]	optionalExtensions		Optional device extensions
+	 * @param[in]	requiredFeatures		Required device features
+	 * @param[in]	optionalFeatures		Optional device features
+	 */
 	Device(
 		vk::SurfaceKHR surface,
 		const vk::ArrayProxy<const char*> &requiredExtensions = {},
@@ -41,7 +52,7 @@ public:
 	);
 
 	/**
-	 * @brief Destructs an ove::Device.
+	 * @brief Destructs an ove::Device
 	 */
 	~Device();
 

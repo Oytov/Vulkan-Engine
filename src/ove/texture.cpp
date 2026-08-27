@@ -181,4 +181,43 @@ void Texture::construct(
 
 Texture& Texture::operator=(Texture&& other) noexcept { OVE_MOVE_ASSIGNMENT_HELPER(); }
 
+
+Sampler::Sampler(
+	vk::Filter filter,
+	vk::SamplerMipmapMode mipmapMode,
+	float maxSamplerAnisotropy,
+	vk::SamplerAddressMode addressMode
+) {
+	maxSamplerAnisotropy = std::min(maxSamplerAnisotropy, global::pDevice->properties.limits.maxSamplerAnisotropy);
+	vk::Bool32 anisotropyEnable = maxSamplerAnisotropy > 1.0f;
+
+	sampler = logicalDevice.createSampler(
+		{
+			{},
+			filter, filter,
+			mipmapMode,
+			addressMode, addressMode, addressMode,
+			0,
+			anisotropyEnable, maxSamplerAnisotropy,
+			vk::False, {},
+			0.0f, VK_LOD_CLAMP_NONE,
+			vk::BorderColor::eFloatOpaqueBlack,
+			vk::False
+		},
+		vulkanAllocator
+	);
+}
+
+void Sampler::move(Sampler &other) noexcept {
+	OVE_MOVE_HELPER(sampler);
+}
+
+void Sampler::destroy(void) noexcept {
+	OVE_DESTROY_HELPER(sampler, destroySampler);
+}
+
+Sampler& Sampler::operator=(Sampler&& other) noexcept {
+	OVE_MOVE_ASSIGNMENT_HELPER();
+}
+
 }

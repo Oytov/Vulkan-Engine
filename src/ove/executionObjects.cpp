@@ -191,4 +191,91 @@ void CommandBuffer::imageMemoryBarrier(
 	);
 }
 
+void CommandBuffer::buildMipMaps(
+	vk::Extent2D resolution,
+	uint32_t mipLevels,
+	vk::Image image
+) {
+	// Set lod1 to n to transfer destination layout
+	buffer.pipelineBarrier(
+		vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer,
+		{}, {}, {},
+		vk::ImageMemoryBarrier{
+			vk::AccessFlagBits::eNone, vk::AccessFlagBits::eTransferWrite,
+			{}, vk::ImageLayout::eTransferDstOptimal,
+			VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+			image,
+			{
+				vk::ImageAspectFlagBits::eColor,
+				1, VK_REMAINING_MIP_LEVELS,
+				0, 1
+			}
+		}
+	);
+
+	for (uint32_t level = 1; level < mipLevels; level++) {
+		vk::Extent2D levelResolution = {resolution.width / 2, resolution.height / 2};
+
+		buffer.blitImage(
+			image, vk::ImageLayout::eTransferSrcOptimal,
+			image, vk::ImageLayout::eTransferDstOptimal,
+			vk::ImageBlit{
+				{
+					vk::ImageAspectFlagBits::eColor,
+					level-1,
+					0, 1
+				},
+				{ vk::Offset3D{0, 0, 0}, vk::Offset3D(resolution.width, resolution.height, 1) },
+				{
+					vk::ImageAspectFlagBits::eColor,
+					level,
+					0, 1
+				},
+				{ vk::Offset3D{0, 0, 0}, vk::Offset3D(levelResolution.width, levelResolution.height, 1) }
+			},
+			vk::Filter::eLinear
+		);
+
+		// level-1 to shader read
+		imageMemoryBarrier(
+			image,
+			vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderRead,
+			vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+			{
+				vk::ImageAspectFlagBits::eColor,
+				level-1, 1,
+				0, 1
+			},
+			vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader
+		);
+
+		// level to transfer read
+		imageMemoryBarrier(
+			image,
+			vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eTransferRead,
+			vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal,
+			{
+				vk::ImageAspectFlagBits::eColor,
+				level, 1,
+				0, 1
+			},
+			vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eTransfer
+		);
+
+		resolution = levelResolution;
+	}
+
+	imageMemoryBarrier(
+		image,
+		vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderRead,
+		vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+		{
+			vk::ImageAspectFlagBits::eColor,
+			mipLevels-1, 1,
+			0, 1
+		},
+		vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader
+	);
+}
+
 }
