@@ -1,5 +1,5 @@
 #include "ove/Utils.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/Internal/Internal.hpp"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb/stb_image.h"

@@ -1,6 +1,6 @@
-#include "ove/window.hpp"
-#include "ove/instance.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/Window.hpp"
+#include "ove/Instance.hpp"
+#include "ove/Internal/Internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 
@@ -96,9 +96,5 @@ void Window::waitUntilRestored(void) const {
 		cv.wait(lock, [this] { return !isMinimised(); });
 	}
 }
-
-// void Window::pollEvents(void) const {
-// 	glfwPollEvents();
-// }
 
 }

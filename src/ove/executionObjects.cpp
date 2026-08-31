@@ -1,10 +1,7 @@
-#include "ove/executionObjects.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/ExecutionObjects.hpp"
+#include "ove/Internal/Internal.hpp"
 
 // Command pools and buffers, fences, semaphores
-
-// Todo: i dont exactly like having 2 systems for move and overloads.
-// One being this macro solution, the other move(...), destroy() private functions
 
 namespace ove
 {
@@ -236,19 +233,6 @@ void CommandBuffer::buildMipMaps(
 			vk::Filter::eLinear
 		);
 
-		// level-1 to shader read
-		imageMemoryBarrier(
-			image,
-			vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderRead,
-			vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
-			{
-				vk::ImageAspectFlagBits::eColor,
-				level-1, 1,
-				0, 1
-			},
-			vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader
-		);
-
 		// level to transfer read
 		imageMemoryBarrier(
 			image,
@@ -265,16 +249,20 @@ void CommandBuffer::buildMipMaps(
 		resolution = levelResolution;
 	}
 
-	imageMemoryBarrier(
-		image,
-		vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderRead,
-		vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
-		{
-			vk::ImageAspectFlagBits::eColor,
-			mipLevels-1, 1,
-			0, 1
-		},
-		vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader
+	buffer.pipelineBarrier(
+		vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader,
+		{}, {}, {},
+		vk::ImageMemoryBarrier{
+			vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderRead,
+			vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+			VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+			image,
+			{
+				vk::ImageAspectFlagBits::eColor,
+				0, VK_REMAINING_MIP_LEVELS,
+				0, 1
+			}
+		}
 	);
 }
 

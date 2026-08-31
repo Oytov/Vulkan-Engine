@@ -1,8 +1,8 @@
 #include <bit>
 
-#include "ove/allocator.hpp"
-#include "ove/device.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/Allocator.hpp"
+#include "ove/Device.hpp"
+#include "ove/Internal/Internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 #include "OutputStreamUtils.hpp"

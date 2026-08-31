@@ -1,6 +1,6 @@
 #ifndef ove_device_hpp
 #define ove_device_hpp
-#include "ove/DeviceFeatures.hpp"
+#include "DeviceFeatures.hpp"
 
 #include <vulkan/vulkan.hpp>
 

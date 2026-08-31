@@ -1,6 +1,6 @@
 #ifndef ove_texture_hpp
 #define ove_texture_hpp
-#include "allocator.hpp"
+#include "Allocator.hpp"
 
 #include <vulkan/vulkan.hpp>
 

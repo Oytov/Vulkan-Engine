@@ -1,8 +1,8 @@
 #define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
 #include <vulkan/vulkan.hpp>
 
-#include "ove/instance.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/Instance.hpp"
+#include "ove/Internal/Internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 

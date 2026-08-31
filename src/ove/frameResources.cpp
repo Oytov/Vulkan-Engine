@@ -1,6 +1,6 @@
-#include "ove/frameResources.hpp"
-#include "ove/executionObjects.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/FrameResources.hpp"
+#include "ove/ExecutionObjects.hpp"
+#include "ove/Internal/Internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 

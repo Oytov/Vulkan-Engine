@@ -1,6 +1,6 @@
-#include "ove/swapchain.hpp"
-#include "ove/device.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/Swapchain.hpp"
+#include "ove/Device.hpp"
+#include "ove/Internal/Internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 
@@ -11,6 +11,8 @@ static constexpr int maxSwapchainRecreateAttempts = 5;
 
 namespace internal
 {
+
+// todo: fix this shit
 bool chooseSwapchainDetails(
 	vk::PhysicalDevice device,
 	const Window &window,
@@ -26,10 +28,12 @@ bool chooseSwapchainDetails(
 
 	bool found = false;
 	for (auto &i : surfaceFormats) {
+		oslDebug << vk::to_string(i.format) << ", " << vk::to_string(i.colorSpace);
+
 		if (i.format == vk::Format::eB8G8R8A8Srgb && i.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear) {
 			pDetails->format = i;
 			found = true;
-			break;
+			// break;
 		}
 	}
 
@@ -99,15 +103,17 @@ static vk::ImageView createSwapchainImageView(vk::Image swapchainImage, vk::Form
 }
 
 
-void SwapchainImage::_move(SwapchainImage &other) noexcept {
-	image = other.image;
-	view  = other.view;
-	other.image = VK_NULL_HANDLE;
-	other.view  = VK_NULL_HANDLE;
+void SwapchainImage::move(SwapchainImage &other) noexcept {
+	OVE_MOVE_HELPER(image);
+	OVE_MOVE_HELPER(view);
 }
 
-void SwapchainImage::_destroy(void) noexcept {
-	if (view != VK_NULL_HANDLE) logicalDevice.destroyImageView(view, vulkanAllocator);
+void SwapchainImage::destroy(void) noexcept {
+	OVE_DESTROY_HELPER(view, destroyImageView);
+}
+
+SwapchainImage& SwapchainImage::operator=(SwapchainImage &&other) noexcept {
+	OVE_MOVE_ASSIGNMENT_HELPER();
 }
 
 

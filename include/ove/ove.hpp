@@ -1,18 +1,18 @@
 #ifndef ove_hpp
 #define ove_hpp
 
-#include "allocator.hpp"
-#include "camera.hpp"
+#include "Instance.hpp"
+#include "Allocator.hpp"
+#include "Camera.hpp"
 #include "Descriptors.hpp"
-#include "executionObjects.hpp"
-#include "device.hpp"
-#include "buffer.hpp"
-#include "instance.hpp"
+#include "ExecutionObjects.hpp"
+#include "Device.hpp"
+#include "Buffer.hpp"
 #include "Utils.hpp"
-#include "pipeline.hpp"
-#include "frameResources.hpp"
-#include "texture.hpp"
-#include "swapchain.hpp"
-#include "window.hpp"
+#include "Pipeline.hpp"
+#include "FrameResources.hpp"
+#include "Texture.hpp"
+#include "Swapchain.hpp"
+#include "Window.hpp"
 
 #endif // ove_hpp

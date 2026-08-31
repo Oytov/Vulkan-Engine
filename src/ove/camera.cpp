@@ -1,4 +1,4 @@
-#include "ove/camera.hpp"
+#include "ove/Camera.hpp"
 
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>

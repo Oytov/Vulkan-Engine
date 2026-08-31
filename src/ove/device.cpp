@@ -1,8 +1,8 @@
 #define ove_device_cpp
 
-#include "ove/device.hpp"
-#include "ove/instance.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/Device.hpp"
+#include "ove/Instance.hpp"
+#include "ove/Internal/Internal.hpp"
 
 #include "OytovSimpleLogging.hpp"
 #include "OutputStreamUtils.hpp"

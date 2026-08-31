@@ -5,7 +5,7 @@
 #include <vulkan/vulkan.hpp>
 
 #ifndef ove_device_cpp
-#include "../device.hpp"
+#include "../Device.hpp"
 #define logicalDevice (global::pDevice->getLogicalDevice())
 #endif
 

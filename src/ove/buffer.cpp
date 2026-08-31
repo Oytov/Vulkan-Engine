@@ -1,5 +1,5 @@
-#include "ove/buffer.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/Buffer.hpp"
+#include "ove/Internal/Internal.hpp"
 
 namespace ove
 {

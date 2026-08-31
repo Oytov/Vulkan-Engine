@@ -1,8 +1,8 @@
 #ifndef ove_frameResources_hpp
 #define ove_frameResources_hpp
-#include "ove/allocator.hpp"
-#include "ove/executionObjects.hpp"
-#include "ove/texture.hpp"
+#include "Allocator.hpp"
+#include "ExecutionObjects.hpp"
+#include "Texture.hpp"
 
 #include <vulkan/vulkan.hpp>
 

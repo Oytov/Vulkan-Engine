@@ -36,12 +36,6 @@ public:
 		vk::Offset2D dstOffset = {0, 0}
 	);
 
-	// void buildMipMaps(
-	// 	vk::Extent2D lod0Resolution,
-	// 	uint32_t mipLevels,
-	// 	vk::Image dst
-	// );
-
 private:
 	vk::DeviceSize stagingBufferSize;
 	Buffer buffer;

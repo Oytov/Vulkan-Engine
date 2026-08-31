@@ -1,5 +1,5 @@
-#include "ove/texture.hpp"
-#include "ove/internal/internal.hpp"
+#include "ove/Texture.hpp"
+#include "ove/Internal/Internal.hpp"
 
 namespace ove
 {

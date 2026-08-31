@@ -1,7 +1,7 @@
 #ifndef ove_swapchain_hpp
 #define ove_swapchain_hpp
-#include "ove/window.hpp"
-#include "ove/executionObjects.hpp"
+#include "Window.hpp"
+#include "ExecutionObjects.hpp"
 
 #include <vulkan/vulkan.hpp>
 
@@ -50,27 +50,21 @@ public:
 
 	SwapchainImage(vk::Image image, vk::ImageView view) : image(image), view(view) {}
 
-	~SwapchainImage() { _destroy(); }
+	~SwapchainImage() { destroy(); }
 
 	// Delete copy operators for RAII
 	SwapchainImage(const SwapchainImage&) = delete;
 	SwapchainImage& operator=(const SwapchainImage&) = delete;
 
 	// Move constructor
-	SwapchainImage(SwapchainImage &&other) noexcept { _move(other); }
+	SwapchainImage(SwapchainImage &&other) noexcept { move(other); }
 
 	// Move assignment
-	SwapchainImage& operator=(SwapchainImage &&other) noexcept {
-		if (this != &other) {
-			_destroy();
-			_move(other);
-		}
-		return *this;
-	}
+	SwapchainImage& operator=(SwapchainImage &&other) noexcept;
 
 private:
-	void _move(SwapchainImage &) noexcept;
-	void _destroy(void) noexcept;
+	void move(SwapchainImage &) noexcept;
+	void destroy(void) noexcept;
 };
 
 constexpr std::array vsyncPresentModes = {vk::PresentModeKHR::eFifo};

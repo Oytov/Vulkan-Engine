@@ -1,7 +1,6 @@
 #ifndef ove_buffer_hpp
 #define ove_buffer_hpp
-#include "allocator.hpp"
-#include "executionObjects.hpp"
+#include "Allocator.hpp"
 
 #include <vulkan/vulkan.hpp>
 
