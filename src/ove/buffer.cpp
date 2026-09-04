@@ -51,15 +51,15 @@ void Buffer::construct(
 	{// Create buffer
 	std::array involvedQueueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.transferFamily};
 	uint32_t queueFamilyIndexCount;
-	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()];
-	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices);
+	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()], *pQueueFamilyIndexCount;
+	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices, &pQueueFamilyIndexCount);
 
 	vk::BufferCreateInfo createInfo {
 		{},
 		size,
 		bufferUsage,
 		sharingMode,
-		queueFamilyIndexCount, queueFamilyIndices
+		queueFamilyIndexCount, pQueueFamilyIndexCount
 	};
 	vk::Result res = logicalDevice.createBuffer(&createInfo, vulkanAllocator, &buffer);
 

@@ -133,8 +133,8 @@ void Swapchain::construct(
 
 	std::array involvedQueueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.presentFamily};
 	uint32_t queueFamilyIndexCount;
-	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()];
-	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices);
+	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()], *pQueueFamilyIndexCount;
+	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices, &pQueueFamilyIndexCount);
 
 	swapchain = logicalDevice.createSwapchainKHR(
 		{
@@ -147,7 +147,7 @@ void Swapchain::construct(
 			1,
 			vk::ImageUsageFlagBits::eColorAttachment,
 			sharingMode,
-			queueFamilyIndexCount, queueFamilyIndices,
+			queueFamilyIndexCount, pQueueFamilyIndexCount,
 			details.surfaceCapabilities.currentTransform,
 			vk::CompositeAlphaFlagBitsKHR::eOpaque,
 			details.presentMode,
@@ -185,6 +185,7 @@ Swapchain::Swapchain(
 
 
 Swapchain::~Swapchain() {
+	swapchainImages.clear();
 	logicalDevice.destroySwapchainKHR(swapchain, vulkanAllocator);
 }
 

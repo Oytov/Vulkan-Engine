@@ -6,9 +6,7 @@
 
 #include "OytovSimpleLogging.hpp"
 
-#include <iostream>
 #include <vector>
-#include <set>
 
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -17,35 +15,29 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 namespace ove
 {
-static std::vector<const char*> getRequiredInstanceExtensions(bool validationLayersEnabled) {
-	std::set<const char*> instanceExtensionsSet;
 
-	// Add GLFW extensions
-	uint32_t glfwExtensionCount = 0;
-	const char **glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
-	for (uint32_t i = 0; i < glfwExtensionCount; i++) {
-		if ( instanceExtensionsSet.insert(glfwExtensions[i]).second ) {
-			oslVerbose << "Added vulkan instance extension " << glfwExtensions[i];
-		}
-	}
+namespace internal
+{
 
-	// Apple compatibility
-	#ifdef __APPLE__
-	if ( instanceExtensionsSet.insert(vk::KHRPortabilityEnumerationExtensionName).second ) {
-		oslVerbose << "Added vulkan instance extension " << vk::KHRPortabilityEnumerationExtensionName;
-	}
-	#endif
+#ifdef __APPLE__
+	constexpr std::array<const char*, 1> requiredExtensions = {vk::KHRPortabilityEnumerationExtensionName};
+#else
+	constexpr std::array<const char*, 0> requiredExtensions = {};
+#endif
 
-	// Validation layers related extensions
-	if (validationLayersEnabled) {
-		if ( instanceExtensionsSet.insert(vk::EXTDebugUtilsExtensionName).second ) {
-			oslVerbose << "Added vulkan instance extension " << vk::EXTDebugUtilsExtensionName;
-		}
-	}
+constexpr std::array<const char*, 1> validationLayerNames = {"VK_LAYER_KHRONOS_validation"};
 
-	return std::vector<const char*>(instanceExtensionsSet.begin(), instanceExtensionsSet.end());
 }
 
+static std::vector<const char*> getRequiredGLFWExtensions(void) {
+	uint32_t count;
+	const char **extensions = glfwGetRequiredInstanceExtensions(&count);
+
+	std::vector<const char*>out;
+	for (uint32_t i = 0; i < count; i++) out.push_back(extensions[i]);
+
+	return out;
+}
 
 VKAPI_ATTR vk::Bool32 VKAPI_CALL vulkanValidationLayerCallback(
 	vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
@@ -53,14 +45,29 @@ VKAPI_ATTR vk::Bool32 VKAPI_CALL vulkanValidationLayerCallback(
 	const vk::DebugUtilsMessengerCallbackDataEXT* data,
 	void* userData
 ) {
-	(void)userData; (void)severity; (void)types;
+	(void)userData; (void)types;
 
-	oslWarn << "Vulkan validation layer: " << data->pMessage << std::endl;
-	return vk::False;
+	switch (severity) {
+	case vk::DebugUtilsMessageSeverityFlagBitsEXT::eVerbose:
+		oslVerbose << "Validation: " << data->pMessage;
+		return vk::False;
+	case vk::DebugUtilsMessageSeverityFlagBitsEXT::eInfo:
+		oslInfo << "Validation: " << data->pMessage;
+		return vk::False;
+	case vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning:
+		oslWarn << "Validation: " << data->pMessage;
+		return vk::False;
+	case vk::DebugUtilsMessageSeverityFlagBitsEXT::eError:
+		oslError << "Validation: " << data->pMessage;
+		return vk::False;
+
+	default:
+		return vk::False;
+	}
 }
 
 
-Instance::Instance(bool validationLayersEnabled) : validationLayersEnabled(validationLayersEnabled) {
+Instance::Instance(bool validationLayersEnabled) {
 	if (global::pInstance != nullptr) {
 		throw std::runtime_error("Vulkan already initialized");
 	}
@@ -69,6 +76,8 @@ Instance::Instance(bool validationLayersEnabled) : validationLayersEnabled(valid
 
 	vk::DebugUtilsMessengerCreateInfoEXT debugMessengerCreateInfo {
 		{},
+		// vk::DebugUtilsMessageSeverityFlagBitsEXT::eVerbose |
+		// vk::DebugUtilsMessageSeverityFlagBitsEXT::eInfo |		// A LOT of yap
 		vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning |
 		vk::DebugUtilsMessageSeverityFlagBitsEXT::eError,
 		vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral |
@@ -77,25 +86,50 @@ Instance::Instance(bool validationLayersEnabled) : validationLayersEnabled(valid
 		vulkanValidationLayerCallback, nullptr
 	};
 
+	// Check validation layer support
+	if (validationLayersEnabled) {
+		bool validationLayerFound = false, debugUtilsExtensionFound = false;
+		for (auto layer : vk::enumerateInstanceLayerProperties()) {
+			if (strcmp(layer.layerName, "VK_LAYER_KHRONOS_validation") == 0) {
+				validationLayerFound = true;
+				break;
+			}
+		}
+		for (auto ext : vk::enumerateInstanceExtensionProperties()) {
+			if (strcmp(ext.extensionName, vk::EXTDebugUtilsExtensionName) == 0) {
+				debugUtilsExtensionFound = true;
+				break;
+			}
+		}
+
+		if (validationLayerFound && debugUtilsExtensionFound) {
+			this->validationLayersEnabled = true;
+		}
+		else {
+			this->validationLayersEnabled = false;
+			oslWarn << "Validation layers or debug extension not found";
+		}
+	}
+
+	{// Create Instance
+	std::vector<const char *> instanceExtensions = combineExtensionLists(internal::requiredExtensions, getRequiredGLFWExtensions());
+
 	uint32_t enabledLayerCount;
 	const char * const *enabledLayerNames;
 	const void *pNext;
 
-	if (validationLayersEnabled) {	// Todo: check for support
-		enabledLayerCount = validationLayerNames.size();
-		enabledLayerNames = validationLayerNames.data();
+	if (this->validationLayersEnabled) {
+		enabledLayerCount = internal::validationLayerNames.size();
+		enabledLayerNames = internal::validationLayerNames.data();
 		pNext = &debugMessengerCreateInfo;
+
+		instanceExtensions.push_back(vk::EXTDebugUtilsExtensionName);
 	}
 	else {
 		enabledLayerCount = 0;
 		enabledLayerNames = nullptr;
 		pNext = nullptr;
 	}
-
-	{// Create Instance
-	std::vector<const char *> instanceExtensions = getRequiredInstanceExtensions(validationLayersEnabled);
-	uint32_t enabledExtensionCount = instanceExtensions.size();
-	const char * const *enabledExtensionNames = instanceExtensions.data();
 
 	vk::ApplicationInfo appInfo {
 		"Oytov's Vulkan Engine",	vk::makeVersion(0, 0, 0),
@@ -113,7 +147,7 @@ Instance::Instance(bool validationLayersEnabled) : validationLayersEnabled(valid
 			instanceFlags,
 			&appInfo,
 			enabledLayerCount, enabledLayerNames,
-			enabledExtensionCount, enabledExtensionNames,
+			static_cast<uint32_t>(instanceExtensions.size()), instanceExtensions.data(),
 			pNext
 		},
 		vulkanAllocator

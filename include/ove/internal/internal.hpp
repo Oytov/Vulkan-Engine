@@ -1,7 +1,5 @@
 #ifndef ove_internal_hpp
 #define ove_internal_hpp
-#include <array>
-
 #include <vulkan/vulkan.hpp>
 
 #ifndef ove_device_cpp
@@ -35,8 +33,6 @@ constexpr auto vulkanApiVersion = vk::ApiVersion13;
 
 constexpr vk::AllocationCallbacks *vulkanAllocator = nullptr;
 
-constexpr std::array validationLayerNames = {"VK_LAYER_KHRONOS_validation"};
-
 static inline size_t roundUp(size_t x, size_t multiple) {
     return ((x + multiple - 1) / multiple) * multiple;
 }
@@ -69,6 +65,18 @@ static inline size_t roundUp(size_t x, size_t multiple) {
 	return false;
 }
 
+[[nodiscard]] static inline bool extensionPresent(
+	const vk::ArrayProxy<const char*> &extensions,
+	const char *extensionName
+) {
+	for (auto ext : extensions) {
+		if (strcmp(ext, extensionName) == 0)
+			return true;
+	}
+
+	return false;
+}
+
 [[nodiscard]] static inline std::vector<const char*> getPresentExtensions(
 	const vk::ArrayProxy<vk::ExtensionProperties> &available,
 	const vk::ArrayProxy<const char*> &extensions
@@ -83,10 +91,11 @@ static inline size_t roundUp(size_t x, size_t multiple) {
 	return out;
 }
 
-[[nodiscard]] static inline vk::SharingMode getSharingMode(
+[[nodiscard]] static inline vk::SharingMode getSharingMode(		// Todo this can be done inplace with the queueFamilies array
 	const vk::ArrayProxy<uint32_t> &queueFamilies,
 	uint32_t *pQueueFamilyIndexCount,
-	uint32_t queueFamilyIndices[]
+	uint32_t queueFamilyIndices[],
+	uint32_t **ppQueueFamilyIndices
 ) {
 	*pQueueFamilyIndexCount = 0;
 
@@ -104,7 +113,30 @@ static inline size_t roundUp(size_t x, size_t multiple) {
 		}
 	}
 
-	return *pQueueFamilyIndexCount == 1 ? vk::SharingMode::eExclusive : vk::SharingMode::eConcurrent;
+	if (*pQueueFamilyIndexCount == 1) {
+		*pQueueFamilyIndexCount = 0;
+		*ppQueueFamilyIndices = nullptr;
+		return vk::SharingMode::eExclusive;
+	}
+	else {
+		*ppQueueFamilyIndices = queueFamilyIndices;
+		return vk::SharingMode::eConcurrent;
+	}
+}
+
+[[nodiscard]] static inline std::vector<const char*> combineExtensionLists(
+	const vk::ArrayProxy<const char*> &a,
+	const vk::ArrayProxy<const char*> &b
+) {
+	std::vector<const char*> out;
+
+	for (auto name : a)
+		if (!extensionPresent(out, name)) out.push_back(name);
+	
+	for (auto name : b)
+		if (!extensionPresent(out, name)) out.push_back(name);
+	
+	return out;
 }
 
 }

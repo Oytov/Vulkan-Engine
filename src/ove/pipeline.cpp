@@ -161,10 +161,10 @@ Pipeline::Pipeline(
 	vk::Format stencilFormat = vk::Format::eUndefined;
 	if (depthStencilState.stencilTestEnable) {
 		if (useCombinedDepthStencilFormat)
-			depthFormat = global::pDevice->depthStencilFormats.depthStencil;
+			stencilFormat = global::pDevice->depthStencilFormats.depthStencil;
 		else 
-			depthFormat = global::pDevice->depthStencilFormats.stencil;
-	}		
+			stencilFormat = global::pDevice->depthStencilFormats.stencil;
+	}
 
 	const vk::PipelineRenderingCreateInfo renderingInfo {
 		0,

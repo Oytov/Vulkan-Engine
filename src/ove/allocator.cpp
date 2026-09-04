@@ -15,14 +15,14 @@ namespace ove
 namespace internal
 {
 	/**
-	 * @brief Find suitable memory type index
-	 *
-	 * @param[in]	memoryTypeBits				Bitmask of valid memory type indices
-	 * @param[in]	memoryProperties			Required memory properties
-	 * @param[in]	optionalMemoryProperties	Optional memory properties
-	 *
-	 * @return memory type index
-	 */
+	* @brief Find suitable memory type index
+	*
+	* @param[in]	memoryTypeBits				Bitmask of valid memory type indices
+	* @param[in]	memoryProperties			Required memory properties
+	* @param[in]	optionalMemoryProperties	Optional memory properties
+	*
+	* @return memory type index
+	*/
 	static uint32_t findMemoryTypeIndex(
 		uint32_t memoryTypeBits,
 		vk::MemoryPropertyFlags memoryProperties,
@@ -52,7 +52,7 @@ namespace internal
 		}
 
 		if (memoryTypeScore[maxScoreIndex] < 0) {
-			oslError << "Failed to find a memory type that satisfies both"
+			oslError << "Failed to find a memory type that satisfies"
 				<< " memoryTypeBits: " << memoryTypeBits
 				<< " and memoryProperties: " << vk::to_string(memoryProperties);
 			return UINT32_MAX;
@@ -74,15 +74,13 @@ namespace internal
 		}
 
 		vk::MemoryDedicatedAllocateInfo dedicatedAllocInfo{};
-		if (std::holds_alternative<vk::Buffer>(resource)) {
+		if (std::holds_alternative<vk::Buffer>(resource))
 			dedicatedAllocInfo.setBuffer(std::get<vk::Buffer>(resource));
-		}
-		else {
+		else 
 			dedicatedAllocInfo.setImage(std::get<vk::Image>(resource));
-		}
 
 		vk::DeviceMemory dedicatedMemory = logicalDevice.allocateMemory(
-			{memoryRequirements.size, memoryTypeIndex, &dedicatedAllocInfo},
+			{ memoryRequirements.size, memoryTypeIndex, &dedicatedAllocInfo },
 			vulkanAllocator
 		);
 
@@ -98,7 +96,7 @@ namespace internal
 			oslVerbose << "Dedicated allocation; size: " << Size(memoryRequirements.size) << "; memoryTypeIndex: " << memoryTypeIndex;
 		}
 		
-		return Allocation::createDedicatedAllocation(dedicatedMemory, memoryTypeIndex, memoryRequirements.size, 0, mappedPointer);
+		return Allocation::createDedicatedAllocation(dedicatedMemory, memoryTypeIndex, memoryRequirements.size, mappedPointer);
 	}
 
 	void freeDedicatedAllocation(const Allocation &allocation) noexcept {
@@ -112,11 +110,11 @@ namespace internal
 
 
 	/**
-	 * @brief Merge two un-occupied chunks
-	 *
-	 * @param[in]	a	A chunk
-	 * @param[in]	b	The chunk on the right of b
-	 */
+	* @brief Merge two un-occupied chunks
+	*
+	* @param[in]	a	A chunk
+	* @param[in]	b	The chunk on the right of b
+	*/
 	static void mergeChunks(Chunk *a, Chunk *b) {
 		// Null or occupied chunk present
 		if (a == nullptr || b == nullptr || a->occupied || b->occupied) return;
@@ -145,19 +143,19 @@ namespace internal
 
 		if (memoryFlags & vk::MemoryPropertyFlagBits::eHostVisible) {
 			ptr = logicalDevice.mapMemory(memory, 0, vk::WholeSize);
-			oslDebug << "Pool memory mapped to " << ptr;
 		}
 
-		pHead = new Chunk(0, size, false, nullptr);
+		pHead = new Chunk(0, size, false);
 	}
 
 	void Pool::move(Pool &other) noexcept {
+		OVE_MOVE_HELPER(memory);
+
 		poolSize = other.poolSize;
 		freeSize = other.freeSize;
 		memoryIndex = other.memoryIndex;
-		memoryFlags = other.memoryFlags;
+		memoryFlags = other.memoryFlags;	
 
-		OVE_MOVE_HELPER(memory);
 		pHead = other.pHead; other.pHead = nullptr;
 		ptr   = other.ptr;   other.ptr   = nullptr;
 	}
@@ -234,10 +232,16 @@ namespace internal
 	}
 
 	bool Pool::free(const Allocation &allocation) {
+		static int doubleFreeWarnCount = 0;
 		if (this->memory != allocation.memory) return false;
 
 		for (Chunk *stepper = pHead, *previous = nullptr; stepper != nullptr; previous = stepper, stepper = stepper->pNext) {
 			if (stepper->offset <= allocation.offset && allocation.offset < stepper->offset + stepper->size) {
+				if (!stepper->occupied) {
+					if (doubleFreeWarnCount++ < 10) { oslWarn << "Double free attempted"; }
+					return false;
+				}
+
 				stepper->occupied = false;
 				freeSize += stepper->size;
 
@@ -347,6 +351,11 @@ internal::Allocation Allocator::allocate(
 }
 
 void Allocator::free(const internal::Allocation &allocation) noexcept {
+	if (allocation.isDedicatedAllocation) {
+		internal::freeDedicatedAllocation(allocation);
+		return;
+	}
+
 	for (size_t idx = 0; idx < memoryPools.size(); idx++) {
 		auto &pool = memoryPools[idx];
 

@@ -35,37 +35,27 @@ namespace internal
 		// Record commands to transition buffer to optimal layout
 		command->reset();
 		command->begin(vk::CommandBufferBeginInfo{});
-		vk::ImageMemoryBarrier barriers[2];
-		barriers[0] = {
+		command.imageMemoryBarrier(
+			depthBuffer.getImage(),
 			{}, vk::AccessFlagBits::eDepthStencilAttachmentWrite | vk::AccessFlagBits::eDepthStencilAttachmentRead,
 			vk::ImageLayout::eUndefined, vk::ImageLayout::eDepthAttachmentOptimal,
-			VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-			depthBuffer.getImage(),
 			{
-				vk::ImageAspectFlagBits::eDepth,
+				vk::ImageAspectFlagBits::eDepth,	// todo
 				0, 1,
 				0, 1
-			}
-		};
-		barriers[1] = {
+			},
+			vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eEarlyFragmentTests
+		);
+		command.imageMemoryBarrier(
+			renderTarget.getImage(),
 			{}, vk::AccessFlagBits::eColorAttachmentWrite,
 			vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal,
-			VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
-			renderTarget.getImage(),
 			{
 				vk::ImageAspectFlagBits::eColor,
 				0, 1,
 				0, 1
-			}
-		};
-
-		command->pipelineBarrier(
-			vk::PipelineStageFlagBits::eTopOfPipe,
-			vk::PipelineStageFlagBits::eEarlyFragmentTests | vk::PipelineStageFlagBits::eColorAttachmentOutput,
-			{},
-			0, nullptr,
-			0, nullptr,
-			2, barriers
+			},
+			vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eColorAttachmentOutput
 		);
 		command->end();
 
@@ -134,8 +124,6 @@ const internal::FrameResources &FrameResourceManager::acquireNextFrame(void) {
 	return frameResources[currentFrameIndex];
 }
 
-
-// Todo: only graphics queue family is used for both graphics and present. fuck this mean???
 FrameResourceManager::FrameResourceManager(
 	Allocator &allocator,
 	uint32_t numFramesInFlight,
@@ -146,7 +134,7 @@ FrameResourceManager::FrameResourceManager(
 	maxFramesInFlight(numFramesInFlight),
 	maxRenderTargetSize(maximumRenderTargetSize),
 	renderTargetSize(renderTargetSize),
-	commandPool(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, global::pDevice->queues.graphics[0], global::pDevice->queues.graphicsFamily)
+	commandPool(vk::CommandPoolCreateFlagBits::eResetCommandBuffer, QueueFamilyTypes::graphics)
 {
 	// Create per frame resources
 	frameResources.reserve(maxFramesInFlight);

@@ -13,10 +13,10 @@ namespace ove
  */
 class Instance {
 private:
-	vk::Instance instance;
+	vk::Instance instance = VK_NULL_HANDLE;
 	vk::DebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
 
-	bool validationLayersEnabled;
+	bool validationLayersEnabled = false;
 
 public:
 	/**

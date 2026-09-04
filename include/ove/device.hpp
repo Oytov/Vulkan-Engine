@@ -19,9 +19,9 @@ struct QueuesInfo {			// todo compute queues
 };
 
 /**
- * @brief Vulkan device wrapper.
+ * @brief Vulkan device wrapper
  *
- * Wrapper that tracks a logical device, its queues, and its corresponding physical device.
+ * Handles a logical device, its queues, and its corresponding physical device
  */
 class Device {
 public:

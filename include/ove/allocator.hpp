@@ -15,9 +15,7 @@ namespace internal {
 		vk::DeviceSize offset;
 		vk::DeviceSize size;
 		bool occupied;
-		Chunk *pNext;
-
-		Chunk(vk::DeviceSize offset, vk::DeviceSize size, bool occupied, Chunk *pNext) noexcept : offset(offset), size(size), occupied(occupied), pNext(pNext) {}
+		Chunk *pNext = nullptr;
 	};
 
 	/**
@@ -45,18 +43,17 @@ namespace internal {
 		/**
 		 * @brief Static factory for dedicated allocation
 		 */
-		static Allocation createDedicatedAllocation(
+		[[nodiscard]] static constexpr Allocation createDedicatedAllocation(
 			vk::DeviceMemory deviceMemory,
 			uint32_t memoryTypeIndex,
 			vk::DeviceSize allocationSize,
-			vk::DeviceSize memoryOffset,
 			void *mappedPointer
-		) noexcept { return Allocation(true, deviceMemory, memoryTypeIndex, allocationSize, memoryOffset, mappedPointer); }
+		) noexcept { return Allocation(true, deviceMemory, memoryTypeIndex, allocationSize, 0, mappedPointer); }
 
 		/**
 		 * @brief Static factory for allocation through a pool
 		 */
-		static Allocation createPoolAllocation(
+		[[nodiscard]] static constexpr Allocation createPoolAllocation(
 			vk::DeviceMemory deviceMemory,
 			uint32_t memoryTypeIndex,
 			vk::DeviceSize allocationSize,
@@ -80,7 +77,7 @@ namespace internal {
 		bool hostMapped() const noexcept { return mappedPointer != nullptr; }
 
 	private:
-		Allocation(
+		constexpr Allocation(
 			bool isDedicatedAllocation,
 			vk::DeviceMemory deviceMemory,
 			uint32_t memoryTypeIndex,
@@ -119,7 +116,7 @@ namespace internal {
 	/**
 	 * @brief Frees a dedicated allocation
 	 *
-	 * @param[in]	allocation	Allocation to free
+	 * @param[in]	allocation	Dedicated allocation to free
 	 */
 	void freeDedicatedAllocation(const Allocation &allocation) noexcept;
 
@@ -181,16 +178,12 @@ namespace internal {
 		bool free(const Allocation &allocation);
 
 		/**
-		 * @brief Gets the total free space in the pool, may be fragmented.
-		 *
-		 * @return Free space in bytes
+		 * @brief Returns the total free space (bytes) in the pool, may be fragmented
 		 */
 		vk::DeviceSize getFreeSize(void) const noexcept { return freeSize; }
 
 		/**
-		 * @brief Is the pool empty or not.
-		 *
-		 * @return Boolean result
+		 * @brief Is the pool empty or not
 		 */
 		bool isEmpty(void) const noexcept { return freeSize == poolSize; }
 
@@ -248,8 +241,9 @@ public:
 	/**
 	 * @brief Allocates memory
 	 *
-	 * @param[in]	memoryRequirements		Memory requirement struct
-	 * @param[in]	memoryProperties		Memory property flags
+	 * @param[in]	resource					Buffer or Image to which the allocation will be bound to
+	 * @param[in]	memoryProperties			Required memory property flags
+	 * @param[in]	optionalMemoryProperties	Optional memory property flags
 	 *
 	 * @return internal::Allocation struct
 	 */

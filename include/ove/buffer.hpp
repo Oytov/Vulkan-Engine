@@ -23,11 +23,12 @@ public:
 	/**
 	 * @brief Creates a buffer with memory allocated through an ove::Allocator
 	 *
-	 * @param[in]	allocator				Reference to an ove::Allocator
-	 * @param[in]	size					Size in bytes
-	 * @param[in]	bufferUsage				Buffer usage flags
-	 * @param[in]	memoryProperties		Memory property flags
-	 * @param[in]	bufferViewCreateInfo	ove::BufferViewCreateInfo
+	 * @param[in]	allocator					Reference to an ove::Allocator
+	 * @param[in]	size						Size in bytes
+	 * @param[in]	bufferUsage					Buffer usage flags
+	 * @param[in]	memoryProperties			Memory property flags
+	 * @param[in]	optionalMemoryProperties	Optional memory property flags
+	 * @param[in]	bufferViewCreateInfo		ove::BufferViewCreateInfo
 	 *
 	 * @return ove::Buffer
 	 */
@@ -43,10 +44,11 @@ public:
 	/**
 	 * @brief Creates a buffer with a dedicated memory allocation
 	 *
-	 * @param[in]	size					Size in bytes
-	 * @param[in]	bufferUsage				Buffer usage flags
-	 * @param[in]	memoryProperties		Memory property flags
-	 * @param[in]	bufferViewCreateInfo	ove::BufferViewCreateInfo
+	 * @param[in]	size						Size in bytes
+	 * @param[in]	bufferUsage					Buffer usage flags
+	 * @param[in]	memoryProperties			Memory property flags
+	 * @param[in]	optionalMemoryProperties	Optional memory property flags
+	 * @param[in]	bufferViewCreateInfo		ove::BufferViewCreateInfo
 	 *
 	 * @return ove::Buffer
 	 */
@@ -58,8 +60,12 @@ public:
 		std::optional<BufferViewCreateInfo> bufferViewCreateInfo = {}
 	) { construct(nullptr, size, bufferUsage, memoryProperties, optionalMemoryProperties, bufferViewCreateInfo); }
 
+	// Destructor
 	~Buffer() { destroy(); }
 
+	/**
+	 * @brief Destructor for manual resource handling 
+	 */
 	void destroy(void) noexcept;
 
 	// Delete copy operators for RAII
@@ -82,8 +88,14 @@ public:
 	 */
 	const vk::Buffer &getBuffer(void) const noexcept { return buffer; }
 
+	/**
+	 * @brief Returns a const reference the vk::BufferView
+	 */
 	const vk::BufferView &getView() const noexcept { return view; }
 
+	/**
+	 * @brief Explicit bool cast
+	 */
 	explicit operator bool() const noexcept { return buffer && allocation.successful(); }
 
 private:

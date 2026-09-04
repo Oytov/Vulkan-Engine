@@ -99,10 +99,10 @@ int main() {
 
 	ove::Texture texture;
 	{// Texture
-	ove::CommandPool tempPool(vk::CommandPoolCreateFlagBits::eTransient, device.queues.graphics[0], device.queues.graphicsFamily);
+	ove::CommandPool tempPool(vk::CommandPoolCreateFlagBits::eTransient, ove::QueueFamilyTypes::graphics);
 	auto tempCmd = tempPool.allocateCommandBuffer();
 	ove::Fence tempFence;
-	texture = ove::loadFromFile(&allocator, staging, tempCmd, tempFence, "texture.jpg", 8);
+	texture = ove::loadFromFile(&allocator, staging, tempCmd, tempFence, "textures/texture.jpg", 8);
 	}
 
 	ove::Sampler sampler(vk::Filter::eLinear, vk::SamplerMipmapMode::eLinear, 16.0f);

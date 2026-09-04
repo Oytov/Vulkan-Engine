@@ -18,11 +18,11 @@ namespace ove
 
 namespace internal
 {
-	std::vector<const char*> requiredExtensions = {vk::KHRSwapchainExtensionName};
-	std::vector<const char*> optionalExtensions = {};
+	constexpr std::array<const char*, 1> requiredExtensions = {vk::KHRSwapchainExtensionName};
+	constexpr std::array<const char*, 0> optionalExtensions = {};
 
-	DeviceFeatures requiredFeatures{};
-	DeviceFeatures optionalFeatures{};
+	constexpr DeviceFeatures requiredFeatures{};
+	constexpr DeviceFeatures optionalFeatures{};
 }
 
 struct DeviceOptionalSupportScore {
@@ -88,7 +88,7 @@ static std::optional<DeviceOptionalSupportScore> isPhysicalDeviceSuitable(
 	// Count optional extensions
 	optionalExtensionsSupported = 0;
 	for (auto &extensionName : optionalExtensions) {
-		if (!extensionPresent(availableExtensions, extensionName))
+		if (extensionPresent(availableExtensions, extensionName))
 			optionalExtensionsSupported++;
 	}
 
@@ -153,8 +153,10 @@ static ChosenQueueFamilies chooseQueueFamilies(vk::PhysicalDevice physicalDevice
 
 		if (isGraphics && out.graphics == UINT32_MAX) {
 			out.graphics = i;
-			if (presentSupported) out.present = i;
-			break;
+			if (presentSupported) {
+				out.present = i;
+				break;
+			}
 		}
 
 		if (presentSupported && out.present == UINT32_MAX) {
@@ -254,8 +256,7 @@ Device::Device(
 
 	{// Choose a physical device and create a logical device
 	// Device Extensions
-	std::vector<const char*> allRequiredDeviceExtensions = internal::requiredExtensions;
-	allRequiredDeviceExtensions.insert(allRequiredDeviceExtensions.end(), requiredExtensions.begin(), requiredExtensions.end());
+	std::vector<const char*> allRequiredDeviceExtensions = combineExtensionLists(internal::requiredExtensions, requiredExtensions);
 	std::vector<const char*> supportedOptionalExtensions;
 
 	// Device Features
@@ -263,10 +264,9 @@ Device::Device(
 	DeviceFeatures supportedOptionalFeatures;
 
 	{// Choose physical device and get supported optional extensions and features
-	std::vector<const char*> allOptionalDeviceExtensions = internal::optionalExtensions;
-	allOptionalDeviceExtensions.insert(allOptionalDeviceExtensions.end(), optionalExtensions.begin(), optionalExtensions.end());
-
+	std::vector<const char*> allOptionalDeviceExtensions = combineExtensionLists(internal::optionalExtensions, optionalExtensions);
 	DeviceFeatures allOptionalDeviceFeatures = internal::optionalFeatures | optionalFeatures;
+
 	std::vector<vk::PhysicalDevice> physicalDevices = global::pInstance->getInstance().enumeratePhysicalDevices();
 
 	// Iterate through all devices
@@ -294,10 +294,9 @@ Device::Device(
 	{// Create logical device and get queues
 	DeviceQueueSetup queueSetup = buildDeviceQueueCreateInfos(physicalDevice, surface, {});		// Todo: user input queue counts
 
-	_deviceExtensions = allRequiredDeviceExtensions;
-	_deviceExtensions.insert(_deviceExtensions.end(), supportedOptionalExtensions.begin(), supportedOptionalExtensions.end());
-
+	_deviceExtensions = combineExtensionLists(allRequiredDeviceExtensions, supportedOptionalExtensions);
 	_deviceFeatures = allRequiredDeviceFeatures | supportedOptionalFeatures;
+
 	vk::PhysicalDeviceFeatures deviceFeaturesStruct = deviceFeatures;
 	vk::PhysicalDeviceDynamicRenderingFeatures dynamicRendering {vk::True};
 	vk::DeviceCreateInfo createInfo {

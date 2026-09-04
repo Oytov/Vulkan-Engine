@@ -1,12 +1,37 @@
 #include "ove/Utils.hpp"
 #include "ove/Internal/Internal.hpp"
 
+#include "OytovSimpleLogging.hpp"
+
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb/stb_image.h"
 
 #define _nonCoherentAtomSize (global::pDevice->properties.limits.nonCoherentAtomSize)
 
 namespace ove {
+
+struct MissingTexturePixelData {
+	stbi_uc* pixels = nullptr;
+	int width, height, channels;
+
+	MissingTexturePixelData(void) {
+		pixels = stbi_load("textures/.png", &width, &height, &channels, STBI_rgb_alpha);
+		if (pixels == nullptr) {
+			throw std::runtime_error("The missing texture is missing");
+		}
+
+		oslVerbose << "Missing texture loaded";
+	}
+
+	~MissingTexturePixelData() {
+		stbi_image_free(pixels);
+		pixels = nullptr;
+	}
+
+	// Delete copy operators for RAII
+	MissingTexturePixelData(const MissingTexturePixelData&) = delete;
+	MissingTexturePixelData& operator=(const MissingTexturePixelData&) = delete;
+};
 
 static inline uint32_t calculateMaxMipLevels(uint32_t width, uint32_t height) {
 	uint32_t maxMipLevels = 1;
@@ -26,7 +51,7 @@ StagingBuffer::StagingBuffer(vk::DeviceSize stagingBufferSize) :
 	),
 	cmdPool(
 		vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
-		global::pDevice->queues.transfer[0], global::pDevice->queues.transferFamily
+		QueueFamilyTypes::transfer
 	),
 	cmdBuff(cmdPool.allocateCommandBuffer())
 {}
@@ -55,6 +80,7 @@ void StagingBuffer::bufferUpload(size_t srcSize, const void *pSrc, vk::Buffer ds
 	}
 }
 
+// todo support texture sizes larger than staging buffer
 void StagingBuffer::textureUpload(
 	vk::Extent2D srcExtent,
 	const void *pSrc,
@@ -128,8 +154,19 @@ void StagingBuffer::textureUpload(
 
 
 Texture loadFromFile(Allocator *pAllocator, StagingBuffer &staging, ove::CommandBuffer &graphicsCmdBuff, ove::Fence &fence, const char *filePath, uint32_t mipLevels) {
+	static MissingTexturePixelData missingTexture;
+
 	int width, height, channels;
 	stbi_uc* pixels = stbi_load(filePath, &width, &height, &channels, STBI_rgb_alpha);
+	bool loadedTexture = pixels != nullptr;
+
+	if (!loadedTexture) {
+		oslError << "Failed to load texture '" << filePath << "'";
+		width = missingTexture.width;
+		height = missingTexture.height;
+		channels = missingTexture.channels;
+		pixels = missingTexture.pixels;
+	}
 
 	mipLevels = std::min(mipLevels, calculateMaxMipLevels(width, height));
 
@@ -157,7 +194,7 @@ Texture loadFromFile(Allocator *pAllocator, StagingBuffer &staging, ove::Command
 	}
 
 	staging.textureUpload(vk::Extent2D(width, height), pixels, out.getImage(), vk::ImageLayout::eTransferSrcOptimal);
-	stbi_image_free(pixels);
+	if (loadedTexture) stbi_image_free(pixels);
 
 	graphicsCmdBuff->begin({vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
 	graphicsCmdBuff.buildMipMaps(vk::Extent2D(width, height), mipLevels, out.getImage());

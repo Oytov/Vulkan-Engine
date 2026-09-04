@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "ove/ExecutionObjects.hpp"
 #include "ove/Internal/Internal.hpp"
 
@@ -63,13 +65,26 @@ Semaphore& Semaphore::operator=(Semaphore&& other) { OVE_MOVE_ASSIGNMENT_HELPER(
 
 /*-------------------------------Command Pool--------------------------------*/
 
-CommandPool::CommandPool(vk::CommandPoolCreateFlags flags, vk::Queue queue, uint32_t queueFamily) : queue(queue), flags(flags) {
+CommandPool::CommandPool(vk::CommandPoolCreateFlags flags, QueueFamilyTypes queueFamily) : flags(flags) {
 	if (global::pDevice == nullptr) throw std::runtime_error("Vulkan device hasn't been initialized yet");
-	pool = logicalDevice.createCommandPool({ flags, queueFamily }, vulkanAllocator);
+
+	uint32_t queueFamilyIndex = UINT32_MAX;
+	switch (queueFamily) {
+	case QueueFamilyTypes::graphics:
+		queueFamilyIndex = global::pDevice->queues.graphicsFamily;
+		pQueues = global::pDevice->queues.graphics.data();
+		break;
+	case QueueFamilyTypes::transfer:
+		queueFamilyIndex = global::pDevice->queues.transferFamily;
+		pQueues = global::pDevice->queues.transfer.data();
+		break;
+	}
+
+	pool = logicalDevice.createCommandPool({ flags, queueFamilyIndex }, vulkanAllocator);
 }
 
 void CommandPool::move(CommandPool &other) noexcept {
-	queue = other.queue;
+	pQueues = other.pQueues;
 	flags = other.flags;
 	OVE_MOVE_HELPER(pool);
 }
@@ -85,7 +100,7 @@ ove::CommandBuffer CommandPool::allocateCommandBuffer(vk::CommandBufferLevel lev
 	if (logicalDevice.allocateCommandBuffers(&allocInfo, &buffer) != vk::Result::eSuccess) {
 		throw std::runtime_error("Failed to allocate command buffer");
 	}
-	return CommandBuffer(queue, buffer);
+	return CommandBuffer(buffer, pQueues);
 }
 
 void CommandPool::freeCommandBuffer(ove::CommandBuffer buffer) noexcept {
@@ -94,24 +109,6 @@ void CommandPool::freeCommandBuffer(ove::CommandBuffer buffer) noexcept {
 
 
 /*------------------------------Command Buffer-------------------------------*/
-
-void CommandBuffer::submit(
-	uint32_t waitSemaphoreCount,
-	const vk::Semaphore *pWaitSemaphores,
-	const vk::PipelineStageFlags *pWaitDstStageMask,
-	uint32_t signalSemaphoreCount,
-	const vk::Semaphore *pSignalSemaphores,
-	vk::Fence fence
-) const {
-	queue.submit(
-		vk::SubmitInfo{
-			waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask,
-			1, &buffer,
-			signalSemaphoreCount, pSignalSemaphores
-		},
-		fence
-	);
-}
 
 void CommandBuffer::beginBasicRendering(
 	vk::Extent2D renderArea,
@@ -199,19 +196,19 @@ void CommandBuffer::buildMipMaps(
 		{}, {}, {},
 		vk::ImageMemoryBarrier{
 			vk::AccessFlagBits::eNone, vk::AccessFlagBits::eTransferWrite,
-			{}, vk::ImageLayout::eTransferDstOptimal,
+			vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
 			VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
 			image,
 			{
 				vk::ImageAspectFlagBits::eColor,
-				1, VK_REMAINING_MIP_LEVELS,
+				1, mipLevels-1,
 				0, 1
 			}
 		}
 	);
 
 	for (uint32_t level = 1; level < mipLevels; level++) {
-		vk::Extent2D levelResolution = {resolution.width / 2, resolution.height / 2};
+		vk::Extent2D levelResolution = {std::max(1u, resolution.width / 2), std::max(1u, resolution.height / 2)};
 
 		buffer.blitImage(
 			image, vk::ImageLayout::eTransferSrcOptimal,
@@ -233,18 +230,33 @@ void CommandBuffer::buildMipMaps(
 			vk::Filter::eLinear
 		);
 
-		// level to transfer read
-		imageMemoryBarrier(
-			image,
-			vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eTransferRead,
-			vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal,
-			{
-				vk::ImageAspectFlagBits::eColor,
-				level, 1,
-				0, 1
-			},
-			vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eTransfer
-		);
+		// level to transfer read or shader read in case of last mip
+		if (level == mipLevels - 1) {
+			imageMemoryBarrier(
+				image,
+				vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
+				vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+				{
+					vk::ImageAspectFlagBits::eColor,
+					level, 1,
+					0, 1
+				},
+				vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader
+			);
+		}
+		else {
+			imageMemoryBarrier(
+				image,
+				vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eTransferRead,
+				vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal,
+				{
+					vk::ImageAspectFlagBits::eColor,
+					level, 1,
+					0, 1
+				},
+				vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eTransfer
+			);
+		}
 
 		resolution = levelResolution;
 	}
@@ -259,10 +271,42 @@ void CommandBuffer::buildMipMaps(
 			image,
 			{
 				vk::ImageAspectFlagBits::eColor,
-				0, VK_REMAINING_MIP_LEVELS,
+				0, mipLevels-1,
 				0, 1
 			}
 		}
+	);
+}
+
+void CommandBuffer::submit(
+	uint32_t waitSemaphoreCount, const vk::Semaphore *pWaitSemaphores, const vk::PipelineStageFlags *pWaitDstStageMask,
+	uint32_t signalSemaphoreCount, const vk::Semaphore *pSignalSemaphores,
+	vk::Fence signalFence,
+
+	uint32_t queueIndex
+) const {
+	pQueues[queueIndex].submit(
+		vk::SubmitInfo{
+			waitSemaphoreCount, pWaitSemaphores, pWaitDstStageMask,
+			1, &buffer,
+			signalSemaphoreCount, pSignalSemaphores
+		},
+		signalFence
+	);
+}
+
+void CommandBuffer::submit(
+	const vk::ArrayProxy<vk::Semaphore> &waitSemaphores,
+	const vk::ArrayProxy<vk::PipelineStageFlags> &waitDstStageMask,
+	const vk::ArrayProxy<vk::Semaphore> &signalSemaphores,
+	vk::Fence signalFence,
+	uint32_t queueIndex
+) const {
+	submit(
+		waitSemaphores.size(), waitSemaphores.data(), waitDstStageMask.data(),
+		signalSemaphores.size(), signalSemaphores.data(),
+		signalFence,
+		queueIndex
 	);
 }
 

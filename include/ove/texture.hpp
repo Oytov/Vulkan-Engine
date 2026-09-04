@@ -31,17 +31,18 @@ public:
 	/**
 	 * @brief Creates a texture with memory allocated through an ove::Allocator
 	 *
-	 * @param[in]	allocator				Reference to an ove::Allocator
-	 * @param[in]	format					Image format
-	 * @param[in]	imageTiling				Image tiling
-	 * @param[in]	imageType				Dimensions of image
-	 * @param[in]	resolution				Resolution of image
-	 * @param[in]	samples					MSAA samples
-	 * @param[in]	imageUsage				Image usage flags
-	 * @param[in]	memoryProperties		Memory property flags
-	 * @param[in]	mipLevels				Number of mip levels
-	 * @param[in]	layerCount				Array layer count
-	 * @param[in]	imageViewCreateInfo		A std::optional ove::ImageViewCreateInfo
+	 * @param[in]	allocator					Reference to an ove::Allocator
+	 * @param[in]	format						Image format
+	 * @param[in]	imageTiling					Image tiling
+	 * @param[in]	imageType					Dimensions of image
+	 * @param[in]	resolution					Resolution of image
+	 * @param[in]	samples						MSAA samples
+	 * @param[in]	imageUsage					Image usage flags
+	 * @param[in]	memoryProperties			Memory property flags
+	 * @param[in]	optionalMemoryProperties	Optional memory property flags
+	 * @param[in]	mipLevels					Number of mip levels
+	 * @param[in]	layerCount					Array layer count
+	 * @param[in]	imageViewCreateInfo			A std::optional ove::ImageViewCreateInfo
 	 */
 	Texture(
 		Allocator &allocator,
@@ -69,16 +70,17 @@ public:
 	/**
 	 * @brief Creates a texture with a dedicated allocation
 	 *
-	 * @param[in]	format					Image format
-	 * @param[in]	imageTiling				Image tiling
-	 * @param[in]	imageType				Dimensions of image
-	 * @param[in]	resolution				Resolution of image
-	 * @param[in]	samples					MSAA samples
-	 * @param[in]	imageUsage				Image usage flags
-	 * @param[in]	memoryProperties		Memory property flags
-	 * @param[in]	mipLevels				Number of mip levels
-	 * @param[in]	layerCount				Array layer count
-	 * @param[in]	imageViewCreateInfo		A std::optional ove::ImageViewCreateInfo
+	 * @param[in]	format						Image format
+	 * @param[in]	imageTiling					Image tiling
+	 * @param[in]	imageType					Dimensions of image
+	 * @param[in]	resolution					Resolution of image
+	 * @param[in]	samples						MSAA samples
+	 * @param[in]	imageUsage					Image usage flags
+	 * @param[in]	memoryProperties			Memory property flags
+	 * @param[in]	optionalMemoryProperties	Optional memory property flags
+	 * @param[in]	mipLevels					Number of mip levels
+	 * @param[in]	layerCount					Array layer count
+	 * @param[in]	imageViewCreateInfo			A std::optional ove::ImageViewCreateInfo
 	 */
 	Texture(
 		vk::Format format,
@@ -102,8 +104,12 @@ public:
 		imageViewCreateInfo
 	);}
 
+	// Destructor
 	~Texture() { destroy(); }
 
+	/**
+	 * @brief Destructor for manual resource handling 
+	 */
 	void destroy(void) noexcept;
 
 	// Delete copy operators for RAII
@@ -116,10 +122,19 @@ public:
 	// Move assignment
 	Texture& operator=(Texture&& other) noexcept;
 
+	/**
+	 * @brief Returns a const reference the vk::Buffer
+	 */
 	const vk::Image &getImage() const noexcept { return image; }
 
+	/**
+	 * @brief Returns a const reference the vk::BufferView
+	 */
 	const vk::ImageView &getView() const noexcept { return view; }
 
+	/**
+	 * @brief Explicit bool cast
+	 */
 	explicit operator bool() const noexcept { return image && allocation.successful(); }
 
 private:
@@ -149,13 +164,22 @@ private:
 
 class Sampler {
 public:
+	/**
+	 * @brief Creates a texture with a dedicated allocation
+	 *
+	 * @param[in]	filter					Minimising and maximising filter
+	 * @param[in]	mipmapMode				Mipmap mode
+	 * @param[in]	maxSamplerAnisotropy	Anisotropy
+	 * @param[in]	addressMode				Out of bounds sampling behavior
+	 */
 	Sampler(
 		vk::Filter filter,
 		vk::SamplerMipmapMode mipmapMode,
 		float maxSamplerAnisotropy = 1.0f,
 		vk::SamplerAddressMode addressMode = vk::SamplerAddressMode::eRepeat
 	);
-	
+
+	// Destructor
 	~Sampler() { destroy(); }
 
 	// Delete copy operators for RAII
@@ -168,6 +192,9 @@ public:
 	// Move assignment
 	Sampler& operator=(Sampler&& other) noexcept;
 
+	/**
+	 * @brief Implicit cast to vk::Sampler
+	 */
 	operator vk::Sampler() const noexcept { return sampler; }
 
 private:

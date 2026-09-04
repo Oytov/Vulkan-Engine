@@ -80,8 +80,8 @@ Window::Window(vk::Extent2D size, const char *title) {
 
 
 Window::~Window() {
-	glfwDestroyWindow(window);
 	global::pInstance->getInstance().destroySurfaceKHR(surface, vulkanAllocator);
+	glfwDestroyWindow(window);
 }
 
 

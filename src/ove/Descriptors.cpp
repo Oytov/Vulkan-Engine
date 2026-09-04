@@ -85,5 +85,14 @@ std::vector<vk::DescriptorSet> DescriptorPool::allocate(uint32_t setCount, vk::D
 	return logicalDevice.allocateDescriptorSets({ pool, setCount, pSetLayouts });
 }
 
+void DescriptorPool::free(uint32_t setCount, vk::DescriptorSet *pSets) const {
+	vk::Result res = logicalDevice.freeDescriptorSets(pool, setCount, pSets);
+	if (res != vk::Result::eSuccess) throw vk::SystemError(res, "logicalDevice.freeDescriptorSets()");
+}
+
+void DescriptorPool::free(const vk::ArrayProxy<vk::DescriptorSet> &sets) const {
+	logicalDevice.freeDescriptorSets(pool, sets);
+}
+
 
 }
