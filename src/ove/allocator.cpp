@@ -32,37 +32,35 @@ namespace internal
 		vk::MemoryPropertyFlags memoryProperties,
 		vk::MemoryPropertyFlags optionalMemoryProperties
 	) noexcept {
-		vk::PhysicalDeviceMemoryProperties memProps = global::pDevice->getPhysicalDevice().getMemoryProperties();
+		const vk::PhysicalDeviceMemoryProperties memProps = global::pDevice->getPhysicalDevice().getMemoryProperties();
 
-		// Number of optional flags supported, negative if not valid
-		int8_t *memoryTypeScore = OVE_ALLOCA(int8_t, memProps.memoryTypeCount);
+		int bestScore = -1;
+		uint32_t bestIdx = UINT32_MAX;
 
 		for (uint32_t index = 0; index < memProps.memoryTypeCount; index++) {
-			auto memoryTypePropertyFlags = memProps.memoryTypes[index].propertyFlags;
+			const auto memoryTypePropertyFlags = memProps.memoryTypes[index].propertyFlags;
 			
-			bool isValidIndex = (1u << index) & memoryTypeBits;
-			bool hasRequiredProperties = (memoryProperties & memoryTypePropertyFlags) == memoryProperties;
+			const bool isValidIndex = (1u << index) & memoryTypeBits;
+			const bool hasRequiredProperties = (memoryProperties & memoryTypePropertyFlags) == memoryProperties;
 
-			if (isValidIndex && hasRequiredProperties)
-				memoryTypeScore[index] = std::popcount(static_cast<uint32_t>(optionalMemoryProperties & memoryTypePropertyFlags));
-			else
-				memoryTypeScore[index] = -1;
+			if (!isValidIndex || !hasRequiredProperties)
+				continue;
+
+			const int score = std::popcount(static_cast<uint32_t>(optionalMemoryProperties & memoryTypePropertyFlags));
+
+			if (score > bestScore) {
+				bestIdx = index;
+				bestScore = score;
+			}
 		}
 
-		uint32_t maxScoreIndex = 0;
-		for (uint32_t index = 1; index < memProps.memoryTypeCount; index++) {
-			if (memoryTypeScore[index] > memoryTypeScore[maxScoreIndex]) 
-				maxScoreIndex = index;
-		}
-
-		if (memoryTypeScore[maxScoreIndex] < 0) {
+		if (bestScore < 0) {
 			oslError << "Failed to find a memory type that satisfies"
 				<< " memoryTypeBits: " << memoryTypeBits
 				<< " and memoryProperties: " << vk::to_string(memoryProperties);
-			return UINT32_MAX;
 		}
 
-		return maxScoreIndex;
+		return bestIdx;
 	}
 
 	Allocation allocateDedicatedAllocation(
@@ -99,9 +97,7 @@ namespace internal
 		else {
 			oslVerbose << "Dedicated allocation; size: " << Size(memoryRequirements.size) << "; memoryTypeIndex: " << memoryTypeIndex;
 		}
-		
-		// return Allocation::createDedicatedAllocation(dedicatedMemory, memoryTypeIndex, memoryRequirements.size, mappedPointer);
-		// return Allocation{dedicatedMemory, {0, OYTA__INVALID_CHUNK_INDEX}, true, mappedPointer};
+
 		return Allocation::dedicated(dedicatedMemory, mappedPointer);
 	}
 
@@ -110,29 +106,8 @@ namespace internal
 
 		if (allocation.hostPointer) logicalDevice.unmapMemory(allocation.deviceMemory);
 		logicalDevice.freeMemory(allocation.deviceMemory, vulkanAllocator);
-
-		// oslVerbose << "Dedicated allocation; freed " << Size(allocation.size);
 	}
 
-
-	// /**
-	//  * @brief Merge two un-occupied chunks
-	//  *
-	//  * @param[in]	a	A chunk
-	//  * @param[in]	b	The chunk on the right of b
-	//  */
-	// static void mergeChunks(Chunk *a, Chunk *b) {
-	// 	// Null or occupied chunk present
-	// 	if (a == nullptr || b == nullptr || a->occupied || b->occupied) return;
-	// 	// Chunks arent contiguous 
-	// 	if (a->offset + a->size != b->offset) {
-	// 		oslError << "Non contiguous chunks";
-	// 		return;
-	// 	}
-	// 	a->size += b->size;
-	// 	a->pNext = b->pNext;
-	// 	delete b;
-	// }
 
 	Pool::Pool(vk::DeviceSize size, uint32_t memoryTypeIndex) : poolSize(size), freeSize(size), memoryIndex(memoryTypeIndex) {
 		vk::PhysicalDeviceMemoryProperties memProps = global::pDevice->getPhysicalDevice().getMemoryProperties();
@@ -184,8 +159,6 @@ namespace internal
 
 	Allocation Pool::allocate(vk::DeviceSize allocationSize, vk::DeviceSize alignment) {
 		auto allocation = oyt_FreeListAllocator_alloc(allocator, allocationSize, alignment);
-		// oslDebug << "offset: " << allocation.offset << "; chunkIdx: " << allocation.chunkIdx;
-
 		if (!OYT_IS_FREE_LIST_ALLOCATION_VALID(allocation)) {
 			return Allocation::unsuccessful();
 		}
@@ -196,79 +169,10 @@ namespace internal
 			allocation,
 			this
 		);
-
-		// Chunk *stepper = nullptr, **pPreviousPNext = &pHead;	// Pointer to previous pNext
-		// vk::DeviceSize padSize, totalSize;
-
-		// // Search through the linked list to find a large enough empty chunk
-		// for (
-		// 	stepper = pHead;
-		// 	stepper != nullptr;
-		// 	pPreviousPNext = &stepper->pNext, stepper = stepper->pNext
-		// ) {
-		// 	if (stepper->occupied) continue;
-
-		// 	padSize = (alignment - (stepper->offset % alignment)) % alignment;
-		// 	totalSize = padSize + allocationSize;
-
-		// 	if (stepper->size >= totalSize) break;		// Found
-		// }
-
-		// // No free chunk found
-		// if (stepper == nullptr) {
-		// 	return Allocation::createFailedAllocation();
-		// }
-
-		// // Found chunk of exact size
-		// if (stepper->size == totalSize) {
-		// 	stepper->occupied = true;
-		// 	freeSize -= totalSize;
-			
-		// 	vk::DeviceSize offset = stepper->offset + padSize;
-		// 	void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
-		// 	return Allocation::createPoolAllocation(memory, memoryIndex, allocationSize, offset, hostPtr);
-		// }
-
-		// // Found chunk that is larger than the required size
-		// else {
-		// 	Chunk *newChunk = new Chunk(stepper->offset, totalSize, true, stepper);
-		// 	*pPreviousPNext = newChunk;
-			
-		// 	stepper->offset += totalSize;
-		// 	stepper->size -= totalSize;
-		// 	freeSize -= totalSize;
-
-		// 	vk::DeviceSize offset = stepper->offset - totalSize + padSize;
-		// 	void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
-		// 	return Allocation::createPoolAllocation(memory, memoryIndex, allocationSize, offset, hostPtr);
-		// }
 	}
 
 	void Pool::free(const oyt_FreeListAllocation &allocation) {
 		oyt_FreeListAllocator_free(allocator, allocation);
-
-		oslDebug << "Freed at offset: " << allocation.offset;
-
-		// static int doubleFreeWarnCount = 0;
-		// if (this->memory != allocation.memory) return false;
-
-		// for (Chunk *stepper = pHead, *previous = nullptr; stepper != nullptr; previous = stepper, stepper = stepper->pNext) {
-		// 	if (stepper->offset <= allocation.offset && allocation.offset < stepper->offset + stepper->size) {
-		// 		if (!stepper->occupied) {
-		// 			if (doubleFreeWarnCount++ < 10) { oslWarn << "Double free attempted"; }
-		// 			return false;
-		// 		}
-
-		// 		stepper->occupied = false;
-		// 		freeSize += stepper->size;
-
-		// 		mergeChunks(stepper, stepper->pNext);
-		// 		mergeChunks(previous, stepper);
-		// 		return true;
-		// 	}
-		// }
-
-		// return false;
 	}
 }
 
