@@ -59,11 +59,11 @@ StagingBuffer::StagingBuffer(vk::DeviceSize stagingBufferSize) :
 void StagingBuffer::bufferUpload(size_t srcSize, const void *pSrc, vk::Buffer dst, vk::DeviceSize offset) {
 	for (size_t i = 0; i < srcSize; i += stagingBufferSize) {
 		size_t copySize = std::min(stagingBufferSize, srcSize - i);
-		std::memcpy(buffer.getAllocationInfo().mappedPointer, static_cast<const char*>(pSrc) + i, copySize);
+		std::memcpy(buffer.getAllocationInfo().hostPointer, static_cast<const char*>(pSrc) + i, copySize);
 
 		vk::DeviceSize flushSize = roundUp(copySize, _nonCoherentAtomSize);
 		logicalDevice.flushMappedMemoryRanges(vk::MappedMemoryRange{
-			buffer.getAllocationInfo().memory,
+			buffer.getAllocationInfo().deviceMemory,
 			0,
 			flushSize
 		});
@@ -91,10 +91,10 @@ void StagingBuffer::textureUpload(
 	vk::DeviceSize srcSize = srcExtent.width * srcExtent.height * 4;	// todo proper format input
 
 	size_t copySize = std::min(stagingBufferSize, srcSize);
-	std::memcpy(buffer.getAllocationInfo().mappedPointer, pSrc, copySize);
+	std::memcpy(buffer.getAllocationInfo().hostPointer, pSrc, copySize);
 	vk::DeviceSize flushSize = roundUp(copySize, _nonCoherentAtomSize);
 	logicalDevice.flushMappedMemoryRanges(vk::MappedMemoryRange{
-		buffer.getAllocationInfo().memory,
+		buffer.getAllocationInfo().deviceMemory,
 		0,
 		flushSize
 	});

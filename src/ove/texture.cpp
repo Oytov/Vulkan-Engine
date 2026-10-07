@@ -35,7 +35,7 @@ void Texture::move(Texture &other) noexcept {
 	view  = other.view;
 
 	other.pAllocator = nullptr;
-	other.allocation = internal::Allocation::createFailedAllocation();
+	other.allocation = internal::Allocation::unsuccessful();
 	other.image = VK_NULL_HANDLE;
 	other.view  = VK_NULL_HANDLE;
 }
@@ -50,15 +50,15 @@ void Texture::destroy(void) noexcept {
 		image = VK_NULL_HANDLE;
 	}
 
-	if (allocation.successful()) {
-		if (allocation.isDedicatedAllocation) {
+	if (allocation) {
+		if (allocation.isDedicatedAllocation()) {
 			internal::freeDedicatedAllocation(allocation);
 		}
 		else {
 			pAllocator->free(allocation);
 		}
 
-		allocation = internal::Allocation::createFailedAllocation();
+		allocation = internal::Allocation::unsuccessful();
 	}
 }
 
@@ -90,9 +90,8 @@ void Texture::construct(
 	}
 
 	std::array involvedQueueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.transferFamily};
-	uint32_t queueFamilyIndexCount;
-	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()], *pQueueFamilyIndexCount;
-	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices, &pQueueFamilyIndexCount);
+	uint32_t queueFamilyIndexCount, *pQueueFamilyIndices;
+	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, &pQueueFamilyIndices);
 
 	vk::ImageCreateInfo createInfo {
 		{},
@@ -104,7 +103,7 @@ void Texture::construct(
 		imageTiling,
 		imageUsage,
 		sharingMode,
-		queueFamilyIndexCount, pQueueFamilyIndexCount,
+		queueFamilyIndexCount, pQueueFamilyIndices,
 		vk::ImageLayout::eUndefined
 	};
 
@@ -131,7 +130,7 @@ void Texture::construct(
 	}
 
 	try {
-		logicalDevice.bindImageMemory(image, allocation.memory, allocation.offset);
+		logicalDevice.bindImageMemory(image, allocation.deviceMemory, allocation.getOffset());
 	} catch (const vk::SystemError& e) {
 		destroy();
 		throw;

@@ -4,6 +4,8 @@
 
 #include <vulkan/vulkan.hpp>
 
+#include "oyt_Allocators.h"
+
 namespace ove
 {
 
@@ -18,81 +20,121 @@ namespace internal {
 		Chunk *pNext = nullptr;
 	};
 
+	class Pool;
+
 	/**
 	 * @brief All required information for an allocation
 	 */
 	struct Allocation {
-	public:
-		vk::DeviceMemory memory = VK_NULL_HANDLE;
-		vk::DeviceSize size = 0;
-		vk::DeviceSize offset = 0;
-		void *mappedPointer = nullptr;
-		uint32_t memoryTypeIndex = UINT32_MAX;
-		bool isDedicatedAllocation = true;
+		struct PoolAllocationInfo {
+			oyt_FreeListAllocation allocation;
+			Pool *pAllocatedFrom;
+		};
+
+		vk::DeviceMemory deviceMemory = VK_NULL_HANDLE;
+		void *hostPointer = nullptr;
+		std::optional<PoolAllocationInfo> poolAllocation;
 
 		/**
-		 * @brief Default constructor for failed state
+		 * @brief Return an unsuccessful allocation struct
 		 */
-		consteval Allocation() noexcept {}
+		static constexpr Allocation unsuccessful(void) { return Allocation{}; }
 
 		/**
-		 * @brief Static factory for failed state
+		 * @brief Return a dedicated allocation struct
 		 */
-		static consteval Allocation createFailedAllocation() noexcept { return Allocation(); }
+		static constexpr Allocation dedicated(vk::DeviceMemory deviceMemory, void *hostPointer) {
+			return Allocation{deviceMemory, hostPointer, {}};
+		}
 
 		/**
-		 * @brief Static factory for dedicated allocation
+		 * @brief Return a pool allocation struct
 		 */
-		[[nodiscard]] static constexpr Allocation createDedicatedAllocation(
+		static constexpr Allocation fromPool(
 			vk::DeviceMemory deviceMemory,
-			uint32_t memoryTypeIndex,
-			vk::DeviceSize allocationSize,
-			void *mappedPointer
-		) noexcept { return Allocation(true, deviceMemory, memoryTypeIndex, allocationSize, 0, mappedPointer); }
-
-		/**
-		 * @brief Static factory for allocation through a pool
-		 */
-		[[nodiscard]] static constexpr Allocation createPoolAllocation(
-			vk::DeviceMemory deviceMemory,
-			uint32_t memoryTypeIndex,
-			vk::DeviceSize allocationSize,
-			vk::DeviceSize memoryOffset,
-			void *mappedPointer
-		) noexcept { return Allocation(false, deviceMemory, memoryTypeIndex, allocationSize, memoryOffset, mappedPointer); }
-
-		/**
-		 * @brief Whether the allocation is successful
-		 */
-		bool successful() const noexcept { return memory != VK_NULL_HANDLE; }
+			void *hostPointer,
+			oyt_FreeListAllocation allocation,
+			Pool *allocatedFrom
+		) {
+			return Allocation{deviceMemory, hostPointer, PoolAllocationInfo{allocation, allocatedFrom}};
+		}
 
 		/**
 		 * @brief Explicit boolean cast for success checking
 		 */
-		explicit operator bool() const noexcept { return successful(); }
+		explicit operator bool() const noexcept { return static_cast<bool>(deviceMemory); }
 
 		/**
-		 * @brief Whether this allocation is host mapped
+		 * @brief Whether the allocation is dedicated
 		 */
-		bool hostMapped() const noexcept { return mappedPointer != nullptr; }
+		bool isDedicatedAllocation(void) const { return !poolAllocation.has_value(); }
 
-	private:
-		constexpr Allocation(
-			bool isDedicatedAllocation,
-			vk::DeviceMemory deviceMemory,
-			uint32_t memoryTypeIndex,
-			vk::DeviceSize allocationSize,
-			vk::DeviceSize memoryOffset,
-			void *mappedPointer
-		) noexcept {
-			this->isDedicatedAllocation = isDedicatedAllocation;
-			this->memory = deviceMemory;
-			this->memoryTypeIndex = memoryTypeIndex;
-			this->size = allocationSize;
-			this->offset = memoryOffset;
-			this->mappedPointer = mappedPointer;
+		size_t getOffset(void) const {
+			if (isDedicatedAllocation()) return 0;
+			return poolAllocation.value().allocation.offset;
 		}
 	};
+
+	// constexpr Allocation failedAllocation{};
+	// public:
+	// 	vk::DeviceMemory memory = VK_NULL_HANDLE;
+	// 	vk::DeviceSize size = 0;
+	// 	vk::DeviceSize offset = 0;
+	// 	void *mappedPointer = nullptr;
+	// 	uint32_t memoryTypeIndex = UINT32_MAX;
+	// 	bool isDedicatedAllocation = true;
+	// 	oyt_FreeListAllocation allocation;
+	// 	/**
+	// 	 * @brief Default constructor for failed state
+	// 	 */
+	// 	consteval Allocation() noexcept {}
+	// 	/**
+	// 	 * @brief Static factory for failed state
+	// 	 */
+	// 	static consteval Allocation createFailedAllocation() noexcept { return Allocation(); }
+	// 	/**
+	// 	 * @brief Static factory for dedicated allocation
+	// 	 */
+	// 	[[nodiscard]] static constexpr Allocation createDedicatedAllocation(
+	// 		vk::DeviceMemory deviceMemory,
+	// 		uint32_t memoryTypeIndex,
+	// 		vk::DeviceSize allocationSize,
+	// 		void *mappedPointer
+	// 	) noexcept { return Allocation(true, deviceMemory, memoryTypeIndex, allocationSize, 0, mappedPointer); }
+	// 	/**
+	// 	 * @brief Static factory for allocation through a pool
+	// 	 */
+	// 	[[nodiscard]] static constexpr Allocation createPoolAllocation(
+	// 		vk::DeviceMemory deviceMemory,
+	// 		uint32_t memoryTypeIndex,
+	// 		vk::DeviceSize allocationSize,
+	// 		vk::DeviceSize memoryOffset,
+	// 		void *mappedPointer
+	// 	) noexcept { return Allocation(false, deviceMemory, memoryTypeIndex, allocationSize, memoryOffset, mappedPointer); }
+	// 	/**
+	// 	 * @brief Whether the allocation is successful
+	// 	 */
+	// 	bool successful() const noexcept { return memory != VK_NULL_HANDLE; }
+	// 	/**
+	// 	 * @brief Whether this allocation is host mapped
+	// 	 */
+	// 	bool hostMapped() const noexcept { return mappedPointer != nullptr; }
+	// private:
+	// 	constexpr Allocation(
+	// 		bool isDedicatedAllocation,
+	// 		vk::DeviceMemory deviceMemory,
+	// 		uint32_t memoryTypeIndex,
+	// 		vk::DeviceSize allocationSize,
+	// 		vk::DeviceSize memoryOffset,
+	// 		void *mappedPointer
+	// 	) noexcept {
+	// 		this->isDedicatedAllocation = isDedicatedAllocation;
+	// 		this->memory = deviceMemory;
+	// 		this->memoryTypeIndex = memoryTypeIndex;
+	// 		this->size = allocationSize;
+	// 		this->offset = memoryOffset;
+	// 		this->mappedPointer = mappedPointer;
+	// 	}
 
 	/**
 	 * @brief Allocates memory for a dedicated allocation
@@ -172,10 +214,8 @@ namespace internal {
 		 * @brief Frees an allocation from the pool
 		 *
 		 * @param[in]	allocation	Allocation details
-		 *
-		 * @return Whether a de-allocation occurred in the pool
 		 */
-		bool free(const Allocation &allocation);
+		void free(const oyt_FreeListAllocation &allocation);
 
 		/**
 		 * @brief Returns the total free space (bytes) in the pool, may be fragmented
@@ -192,12 +232,13 @@ namespace internal {
 		uint32_t memoryIndex;
 		vk::MemoryPropertyFlags memoryFlags;
 		vk::DeviceMemory memory = VK_NULL_HANDLE;
-		Chunk *pHead = nullptr;
+		// Chunk *pHead = nullptr;
 		void *ptr = nullptr;
+
+		oyt_FreeListAllocator *allocator = NULL;
 
 		void move(Pool &other) noexcept;
 		void destroy(void) noexcept;
-
 	};
 }
 

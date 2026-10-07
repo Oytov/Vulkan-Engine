@@ -1,5 +1,9 @@
 #include <bit>
 
+#define OYT_ALLOCATORS_IMPLEMENTATION
+#include "oyt_Allocators.h"
+#undef OYT_ALLOCATORS_IMPLEMENTATION
+
 #include "ove/Allocator.hpp"
 #include "ove/Device.hpp"
 #include "ove/Internal/Internal.hpp"
@@ -15,14 +19,14 @@ namespace ove
 namespace internal
 {
 	/**
-	* @brief Find suitable memory type index
-	*
-	* @param[in]	memoryTypeBits				Bitmask of valid memory type indices
-	* @param[in]	memoryProperties			Required memory properties
-	* @param[in]	optionalMemoryProperties	Optional memory properties
-	*
-	* @return memory type index
-	*/
+	 * @brief Find suitable memory type index
+	 *
+	 * @param[in]	memoryTypeBits				Bitmask of valid memory type indices
+	 * @param[in]	memoryProperties			Required memory properties
+	 * @param[in]	optionalMemoryProperties	Optional memory properties
+	 *
+	 * @return memory type index
+	 */
 	static uint32_t findMemoryTypeIndex(
 		uint32_t memoryTypeBits,
 		vk::MemoryPropertyFlags memoryProperties,
@@ -70,7 +74,7 @@ namespace internal
 	) noexcept {
 		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryRequirements.memoryTypeBits, memoryProperties, optionalMemoryProperties);
 		if (memoryTypeIndex == UINT32_MAX) {
-			return internal::Allocation::createFailedAllocation();
+			return Allocation::unsuccessful();
 		}
 
 		vk::MemoryDedicatedAllocateInfo dedicatedAllocInfo{};
@@ -96,40 +100,39 @@ namespace internal
 			oslVerbose << "Dedicated allocation; size: " << Size(memoryRequirements.size) << "; memoryTypeIndex: " << memoryTypeIndex;
 		}
 		
-		return Allocation::createDedicatedAllocation(dedicatedMemory, memoryTypeIndex, memoryRequirements.size, mappedPointer);
+		// return Allocation::createDedicatedAllocation(dedicatedMemory, memoryTypeIndex, memoryRequirements.size, mappedPointer);
+		// return Allocation{dedicatedMemory, {0, OYTA__INVALID_CHUNK_INDEX}, true, mappedPointer};
+		return Allocation::dedicated(dedicatedMemory, mappedPointer);
 	}
 
 	void freeDedicatedAllocation(const Allocation &allocation) noexcept {
-		if (!allocation.isDedicatedAllocation) return;
+		if (!allocation.isDedicatedAllocation()) return;
 
-		if (allocation.hostMapped()) logicalDevice.unmapMemory(allocation.memory);
-		logicalDevice.freeMemory(allocation.memory, vulkanAllocator);
+		if (allocation.hostPointer) logicalDevice.unmapMemory(allocation.deviceMemory);
+		logicalDevice.freeMemory(allocation.deviceMemory, vulkanAllocator);
 
-		oslVerbose << "Dedicated allocation; freed " << Size(allocation.size);
+		// oslVerbose << "Dedicated allocation; freed " << Size(allocation.size);
 	}
 
 
-	/**
-	* @brief Merge two un-occupied chunks
-	*
-	* @param[in]	a	A chunk
-	* @param[in]	b	The chunk on the right of b
-	*/
-	static void mergeChunks(Chunk *a, Chunk *b) {
-		// Null or occupied chunk present
-		if (a == nullptr || b == nullptr || a->occupied || b->occupied) return;
-
-		// Chunks arent contiguous 
-		if (a->offset + a->size != b->offset) {
-			oslError << "Non contiguous chunks";
-			return;
-		}
-
-		a->size += b->size;
-		a->pNext = b->pNext;
-
-		delete b;
-	}
+	// /**
+	//  * @brief Merge two un-occupied chunks
+	//  *
+	//  * @param[in]	a	A chunk
+	//  * @param[in]	b	The chunk on the right of b
+	//  */
+	// static void mergeChunks(Chunk *a, Chunk *b) {
+	// 	// Null or occupied chunk present
+	// 	if (a == nullptr || b == nullptr || a->occupied || b->occupied) return;
+	// 	// Chunks arent contiguous 
+	// 	if (a->offset + a->size != b->offset) {
+	// 		oslError << "Non contiguous chunks";
+	// 		return;
+	// 	}
+	// 	a->size += b->size;
+	// 	a->pNext = b->pNext;
+	// 	delete b;
+	// }
 
 	Pool::Pool(vk::DeviceSize size, uint32_t memoryTypeIndex) : poolSize(size), freeSize(size), memoryIndex(memoryTypeIndex) {
 		vk::PhysicalDeviceMemoryProperties memProps = global::pDevice->getPhysicalDevice().getMemoryProperties();
@@ -145,7 +148,8 @@ namespace internal
 			ptr = logicalDevice.mapMemory(memory, 0, vk::WholeSize);
 		}
 
-		pHead = new Chunk(0, size, false);
+		// todo: let user choose
+		allocator = oyt_FreeListAllocator_create(size, OYT_FREE_LIST_ALLOCATION_STRATEGY_FIRST_FIT);
 	}
 
 	void Pool::move(Pool &other) noexcept {
@@ -155,9 +159,9 @@ namespace internal
 		freeSize = other.freeSize;
 		memoryIndex = other.memoryIndex;
 		memoryFlags = other.memoryFlags;	
+		ptr = other.ptr; other.ptr = NULL;
 
-		pHead = other.pHead; other.pHead = nullptr;
-		ptr   = other.ptr;   other.ptr   = nullptr;
+		allocator = other.allocator; other.allocator = nullptr;
 	}
 
 	void Pool::destroy(void) noexcept {
@@ -168,13 +172,8 @@ namespace internal
 
 		OVE_DESTROY_HELPER(memory, freeMemory);
 
-		Chunk *stepper = pHead;
-		while (stepper != nullptr) {
-			Chunk *tmp = stepper;
-			stepper = stepper->pNext;
-			delete tmp;
-		}
-		pHead = nullptr;
+		oyt_FreeListAllocator_destroy(allocator);
+		allocator = NULL;
 	}
 
 	Pool& Pool::operator=(Pool&& other) { OVE_MOVE_ASSIGNMENT_HELPER();	}
@@ -184,74 +183,92 @@ namespace internal
 	}
 
 	Allocation Pool::allocate(vk::DeviceSize allocationSize, vk::DeviceSize alignment) {
-		Chunk *stepper = nullptr, **pPreviousPNext = &pHead;	// Pointer to previous pNext
-		vk::DeviceSize padSize, totalSize;
+		auto allocation = oyt_FreeListAllocator_alloc(allocator, allocationSize, alignment);
+		// oslDebug << "offset: " << allocation.offset << "; chunkIdx: " << allocation.chunkIdx;
 
-		// Search through the linked list to find a large enough empty chunk
-		for (
-			stepper = pHead;
-			stepper != nullptr;
-			pPreviousPNext = &stepper->pNext, stepper = stepper->pNext
-		) {
-			if (stepper->occupied) continue;
-
-			padSize = (alignment - (stepper->offset % alignment)) % alignment;
-			totalSize = padSize + allocationSize;
-
-			if (stepper->size >= totalSize) break;		// Found
+		if (!OYT_IS_FREE_LIST_ALLOCATION_VALID(allocation)) {
+			return Allocation::unsuccessful();
 		}
 
-		// No free chunk found
-		if (stepper == nullptr) {
-			return Allocation::createFailedAllocation();
-		}
+		return Allocation::fromPool(
+			memory,
+			(ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + allocation.offset),
+			allocation,
+			this
+		);
 
-		// Found chunk of exact size
-		if (stepper->size == totalSize) {
-			stepper->occupied = true;
-			freeSize -= totalSize;
+		// Chunk *stepper = nullptr, **pPreviousPNext = &pHead;	// Pointer to previous pNext
+		// vk::DeviceSize padSize, totalSize;
+
+		// // Search through the linked list to find a large enough empty chunk
+		// for (
+		// 	stepper = pHead;
+		// 	stepper != nullptr;
+		// 	pPreviousPNext = &stepper->pNext, stepper = stepper->pNext
+		// ) {
+		// 	if (stepper->occupied) continue;
+
+		// 	padSize = (alignment - (stepper->offset % alignment)) % alignment;
+		// 	totalSize = padSize + allocationSize;
+
+		// 	if (stepper->size >= totalSize) break;		// Found
+		// }
+
+		// // No free chunk found
+		// if (stepper == nullptr) {
+		// 	return Allocation::createFailedAllocation();
+		// }
+
+		// // Found chunk of exact size
+		// if (stepper->size == totalSize) {
+		// 	stepper->occupied = true;
+		// 	freeSize -= totalSize;
 			
-			vk::DeviceSize offset = stepper->offset + padSize;
-			void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
-			return Allocation::createPoolAllocation(memory, memoryIndex, allocationSize, offset, hostPtr);
-		}
+		// 	vk::DeviceSize offset = stepper->offset + padSize;
+		// 	void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
+		// 	return Allocation::createPoolAllocation(memory, memoryIndex, allocationSize, offset, hostPtr);
+		// }
 
-		// Found chunk that is larger than the required size
-		else {
-			Chunk *newChunk = new Chunk(stepper->offset, totalSize, true, stepper);
-			*pPreviousPNext = newChunk;
+		// // Found chunk that is larger than the required size
+		// else {
+		// 	Chunk *newChunk = new Chunk(stepper->offset, totalSize, true, stepper);
+		// 	*pPreviousPNext = newChunk;
 			
-			stepper->offset += totalSize;
-			stepper->size -= totalSize;
-			freeSize -= totalSize;
+		// 	stepper->offset += totalSize;
+		// 	stepper->size -= totalSize;
+		// 	freeSize -= totalSize;
 
-			vk::DeviceSize offset = stepper->offset - totalSize + padSize;
-			void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
-			return Allocation::createPoolAllocation(memory, memoryIndex, allocationSize, offset, hostPtr);
-		}
+		// 	vk::DeviceSize offset = stepper->offset - totalSize + padSize;
+		// 	void *hostPtr = (ptr == nullptr) ? nullptr : (static_cast<char*>(ptr) + offset);
+		// 	return Allocation::createPoolAllocation(memory, memoryIndex, allocationSize, offset, hostPtr);
+		// }
 	}
 
-	bool Pool::free(const Allocation &allocation) {
-		static int doubleFreeWarnCount = 0;
-		if (this->memory != allocation.memory) return false;
+	void Pool::free(const oyt_FreeListAllocation &allocation) {
+		oyt_FreeListAllocator_free(allocator, allocation);
 
-		for (Chunk *stepper = pHead, *previous = nullptr; stepper != nullptr; previous = stepper, stepper = stepper->pNext) {
-			if (stepper->offset <= allocation.offset && allocation.offset < stepper->offset + stepper->size) {
-				if (!stepper->occupied) {
-					if (doubleFreeWarnCount++ < 10) { oslWarn << "Double free attempted"; }
-					return false;
-				}
+		oslDebug << "Freed at offset: " << allocation.offset;
 
-				stepper->occupied = false;
-				freeSize += stepper->size;
+		// static int doubleFreeWarnCount = 0;
+		// if (this->memory != allocation.memory) return false;
 
-				mergeChunks(stepper, stepper->pNext);
-				mergeChunks(previous, stepper);
-				return true;
-			}
-		}
+		// for (Chunk *stepper = pHead, *previous = nullptr; stepper != nullptr; previous = stepper, stepper = stepper->pNext) {
+		// 	if (stepper->offset <= allocation.offset && allocation.offset < stepper->offset + stepper->size) {
+		// 		if (!stepper->occupied) {
+		// 			if (doubleFreeWarnCount++ < 10) { oslWarn << "Double free attempted"; }
+		// 			return false;
+		// 		}
 
-		return false;
+		// 		stepper->occupied = false;
+		// 		freeSize += stepper->size;
+
+		// 		mergeChunks(stepper, stepper->pNext);
+		// 		mergeChunks(previous, stepper);
+		// 		return true;
+		// 	}
+		// }
+
+		// return false;
 	}
 }
 
@@ -284,14 +301,14 @@ internal::Allocation Allocator::allocateWithinPools(
 		internal::Allocation allocation = pool.allocate(memoryRequirements.size, memoryRequirements.alignment);
 
 		// Unable to allocate within this pool
-		if (!allocation.successful()) continue;
+		if (!allocation) continue;
 
 		// Successful allocation
-		oslVerbose << "Pool[" << idx << "]; size: " << Size(memoryRequirements.size) << "; poolOffset: " << allocation.offset;
+		oslVerbose << "Pool[" << idx << "]; size: " << Size(memoryRequirements.size) << "; poolOffset: " << allocation.getOffset();
 		return allocation;
 	}
 
-	return internal::Allocation::createFailedAllocation();
+	return internal::Allocation::unsuccessful();
 }
 
 internal::Allocation Allocator::allocate(
@@ -324,26 +341,26 @@ internal::Allocation Allocator::allocate(
 	// Pool allocation
 	else {
 		auto allocation = allocateWithinPools(memoryRequirements, memoryProperties);
-		if (allocation.successful()) {
+		if (allocation) {
 			return allocation;
 		}
 
 		// Create new pool
 		uint32_t memoryTypeIndex = internal::findMemoryTypeIndex(memoryRequirements.memoryTypeBits, memoryProperties, {});
 		if (memoryTypeIndex == UINT32_MAX) {
-			return internal::Allocation::createFailedAllocation();
+			return internal::Allocation::unsuccessful();
 		}
 		memoryPools.emplace_back(poolSize, memoryTypeIndex);
 		oslVerbose << "Pool[" << memoryPools.size() - 1 << "] created; memoryTypeIndex: " << memoryTypeIndex;
 
 		// Try allocating again
 		allocation = allocateWithinPools(memoryRequirements, memoryProperties);
-		if (!allocation.successful()) {
+		if (!allocation) {
 			oslFatal << "[YOU SHOULD NEVER BE ABLE TO READ THIS] "
 				<< "Failed to allocate after creating a new pool."
 				<< " allocationSize: " << Size(memoryRequirements.size)
 				<< "; poolSize: " << Size(poolSize);
-			return internal::Allocation::createFailedAllocation();
+			return internal::Allocation::unsuccessful();
 		}
 
 		return allocation;
@@ -351,23 +368,13 @@ internal::Allocation Allocator::allocate(
 }
 
 void Allocator::free(const internal::Allocation &allocation) noexcept {
-	if (allocation.isDedicatedAllocation) {
+	if (allocation.isDedicatedAllocation()) {
 		internal::freeDedicatedAllocation(allocation);
 		return;
 	}
 
-	for (size_t idx = 0; idx < memoryPools.size(); idx++) {
-		auto &pool = memoryPools[idx];
-
-		// Wrong pool
-		if (!pool.free(allocation)) continue;
-
-		// Freed
-		oslVerbose << "Pool[" << idx << "]; freed " << Size(allocation.size);
-
-		prunePools();
-		return;
-	}
+	allocation.poolAllocation->pAllocatedFrom->free(allocation.poolAllocation->allocation);
+	prunePools();
 }
 
 }

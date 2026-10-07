@@ -135,11 +135,11 @@ public:
 	/**
 	 * @brief Explicit bool cast
 	 */
-	explicit operator bool() const noexcept { return image && allocation.successful(); }
+	explicit operator bool() const noexcept { return image && allocation; }
 
 private:
+	ove::internal::Allocation allocation;
 	ove::Allocator *pAllocator = nullptr;
-	ove::internal::Allocation allocation = internal::Allocation::createFailedAllocation();
 	vk::Image image = VK_NULL_HANDLE;
 	vk::ImageView view = VK_NULL_HANDLE;
 

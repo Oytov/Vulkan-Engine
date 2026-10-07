@@ -1,10 +1,10 @@
-// #include "stb/stb_image.h"
+#include "oyt_SimplexFast2D.h"
 
 #include "OytovSimpleLogging.hpp"
 
 #include <ove/ove.hpp>
 
-#define SPEED (1.0f / 180.0f)
+#define SPEED (10.0f / 180.0f)
 #define DOTS_PER_360 (17.2f * 1000.0f)
 
 struct Vertex {
@@ -49,17 +49,24 @@ int main() {
 	{
 	std::vector<Vertex> vertices;
 	std::vector<uint32_t> indices;
-	constexpr int maxCoord = 32;
+	constexpr int maxCoord = 128;
 	constexpr int halfCoord = maxCoord/2;
-	// double squish = 5.0f;
+	constexpr float scale = 0.03f;
+	constexpr float amplitude = 10.0f;
+
 	for (int x = 0; x <= maxCoord; x++) {
 		for (int y = 0; y <= maxCoord; y++) {
+			// glm::vec3 normal = {0.0f, 0.0f, -1.0f / scale};
+
 			float xf = (x - halfCoord);
 			float yf = (y - halfCoord);
-			float zf = 0.0f;
-			glm::vec3 col = {(float)std::rand() / RAND_MAX, (float)std::rand() / RAND_MAX, (float)std::rand() / RAND_MAX};
+			float gx, gy;
 
-			vertices.push_back({{xf, yf, zf}, col});
+			float zf = amplitude * oyt_simplexFast2D_grad(42, xf * scale, yf * scale, &gx, &gy);
+
+			glm::vec3 normal = glm::normalize(glm::vec3{-gx * scale * amplitude, -gy * scale * amplitude, 1.0f});
+
+			vertices.push_back({{xf, yf, zf}, normal});
 		}
 	}
 
@@ -97,48 +104,9 @@ int main() {
 	oslDebug << "vertCount: " << vertCount << "; indicesCount: " << indicesCount;
 	}
 
-	ove::Texture texture;
-	{// Texture
-	ove::CommandPool tempPool(vk::CommandPoolCreateFlagBits::eTransient, ove::QueueFamilyTypes::graphics);
-	auto tempCmd = tempPool.allocateCommandBuffer();
-	ove::Fence tempFence;
-	texture = ove::loadFromFile(&allocator, staging, tempCmd, tempFence, "textures/texture.jpg", 8);
-	}
-
-	ove::Sampler sampler(vk::Filter::eLinear, vk::SamplerMipmapMode::eLinear, 16.0f);
-
-	// Descriptor sets
-	ove::DescriptorSetLayout setLayout({
-		{ 0, vk::DescriptorType::eSampler, 1, vk::ShaderStageFlagBits::eFragment },
-		{ 1, vk::DescriptorType::eSampledImage, 1, vk::ShaderStageFlagBits::eFragment }
-	});
-
-	ove::DescriptorPool descPool(1, {{vk::DescriptorType::eSampler, 1}, {vk::DescriptorType::eSampledImage, 1}});
-	vk::DescriptorSet descSet = descPool.allocate(setLayout);
-
-	{// Writing descriptor sets
-	vk::DescriptorImageInfo samplerInfo { sampler };
-	vk::DescriptorImageInfo imageInfo { {}, texture.getView(), vk::ImageLayout::eShaderReadOnlyOptimal };
-	vk::WriteDescriptorSet descriptorWrites[] = {
-		{
-			descSet,
-			0, 0, 1,
-			vk::DescriptorType::eSampler,
-			&samplerInfo
-		},
-		{
-			descSet,
-			1, 0, 1,
-			vk::DescriptorType::eSampledImage,
-			&imageInfo
-		}
-	};
-	device.getLogicalDevice().updateDescriptorSets(descriptorWrites, {});
-	}
-
 
 	// Create pipeline
-	vk::DescriptorSetLayout descriptorSets[] = { setLayout };
+	std::array<vk::DescriptorSetLayout, 0> descriptorSets;
 	vk::PushConstantRange ranges[] = {
 		{ vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4) },
 		{ vk::ShaderStageFlagBits::eFragment, 64, 32 },
@@ -229,7 +197,6 @@ int main() {
 		std::array<vk::DeviceSize, 1> offsets = {0};
 		frame.command->bindVertexBuffers(0, vertBuff.getBuffer(), offsets);
 		frame.command->bindIndexBuffer(indBuff.getBuffer(), 0, vk::IndexType::eUint32);
-		frame.command->bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeLayout, 0, descSet, {});
 		frame.command->pushConstants(pipeLayout, vk::ShaderStageFlagBits::eVertex, 0, sizeof(glm::mat4), &mvp);
 		struct {
 			glm::vec3 sun;

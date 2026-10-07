@@ -11,7 +11,7 @@ void Buffer::move(Buffer &other) noexcept {
 	allocation = other.allocation;
 
 	other.pAllocator = nullptr;
-	other.allocation = internal::Allocation::createFailedAllocation();
+	other.allocation = internal::Allocation::unsuccessful();
 }
 
 void Buffer::destroy(void) noexcept {
@@ -22,15 +22,15 @@ void Buffer::destroy(void) noexcept {
 
 	OVE_DESTROY_HELPER(buffer, destroyBuffer);
 
-	if (allocation.successful()) {
-		if (allocation.isDedicatedAllocation) {
+	if (allocation) {
+		if (allocation.isDedicatedAllocation()) {
 			internal::freeDedicatedAllocation(allocation);
 		}
 		else {
 			pAllocator->free(allocation);
 		}
 
-		allocation = internal::Allocation::createFailedAllocation();
+		allocation = internal::Allocation::unsuccessful();
 	}
 	
 }
@@ -50,16 +50,15 @@ void Buffer::construct(
 
 	{// Create buffer
 	std::array involvedQueueFamilyIndices = {global::pDevice->queues.graphicsFamily, global::pDevice->queues.transferFamily};
-	uint32_t queueFamilyIndexCount;
-	uint32_t queueFamilyIndices[involvedQueueFamilyIndices.size()], *pQueueFamilyIndexCount;
-	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, queueFamilyIndices, &pQueueFamilyIndexCount);
+	uint32_t queueFamilyIndexCount, *pQueueFamilyIndices;
+	vk::SharingMode sharingMode = getSharingMode(involvedQueueFamilyIndices, &queueFamilyIndexCount, &pQueueFamilyIndices);
 
 	vk::BufferCreateInfo createInfo {
 		{},
 		size,
 		bufferUsage,
 		sharingMode,
-		queueFamilyIndexCount, pQueueFamilyIndexCount
+		queueFamilyIndexCount, pQueueFamilyIndices
 	};
 	vk::Result res = logicalDevice.createBuffer(&createInfo, vulkanAllocator, &buffer);
 
@@ -85,7 +84,7 @@ void Buffer::construct(
 	}
 
 	try {
-		logicalDevice.bindBufferMemory(buffer, allocation.memory, allocation.offset);
+		logicalDevice.bindBufferMemory(buffer, allocation.deviceMemory, allocation.getOffset());
 	} catch (const vk::SystemError& e) {
 		destroy();
 		throw;

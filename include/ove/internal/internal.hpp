@@ -91,25 +91,26 @@ static inline size_t roundUp(size_t x, size_t multiple) {
 	return out;
 }
 
-[[nodiscard]] static inline vk::SharingMode getSharingMode(		// Todo this can be done inplace with the queueFamilies array
-	const vk::ArrayProxy<uint32_t> &queueFamilies,
+[[nodiscard]] static inline vk::SharingMode getSharingMode(
+	uint32_t queueFamiliesSize,
+	uint32_t queueFamilies[],
 	uint32_t *pQueueFamilyIndexCount,
-	uint32_t queueFamilyIndices[],
 	uint32_t **ppQueueFamilyIndices
 ) {
-	*pQueueFamilyIndexCount = 0;
+	*pQueueFamilyIndexCount = 1;
 
-	for (uint32_t queueFamilyIndex : queueFamilies) {
-		bool queueFamilyIndexPresent = false;
-		for (uint32_t i = 0; i < *pQueueFamilyIndexCount; i++) {
-			if (queueFamilyIndices[i] == queueFamilyIndex) {
-				queueFamilyIndexPresent = true;
+	for (uint32_t i = 1; i < queueFamiliesSize; i++) {
+		bool found = false;
+		for (uint32_t j = 0; j < *pQueueFamilyIndexCount; j++) {
+			if (queueFamilies[i] == queueFamilies[j]) {
+				found = true;
 				break;
 			}
 		}
 
-		if (!queueFamilyIndexPresent) {
-			queueFamilyIndices[(*pQueueFamilyIndexCount)++] = queueFamilyIndex;
+		if (!found) {
+			queueFamilies[*pQueueFamilyIndexCount] = queueFamilies[i];
+			(*pQueueFamilyIndexCount)++;
 		}
 	}
 
@@ -119,9 +120,18 @@ static inline size_t roundUp(size_t x, size_t multiple) {
 		return vk::SharingMode::eExclusive;
 	}
 	else {
-		*ppQueueFamilyIndices = queueFamilyIndices;
+		*ppQueueFamilyIndices = queueFamilies;
 		return vk::SharingMode::eConcurrent;
 	}
+}
+
+template <std::size_t N>
+[[nodiscard]] static inline vk::SharingMode getSharingMode(
+	std::array<uint32_t, N> &queueFamilies,
+	uint32_t *pQueueFamilyIndexCount,
+	uint32_t **ppQueueFamilyIndices
+) {
+	return getSharingMode(queueFamilies.size(), queueFamilies.data(), pQueueFamilyIndexCount, ppQueueFamilyIndices);
 }
 
 [[nodiscard]] static inline std::vector<const char*> combineExtensionLists(

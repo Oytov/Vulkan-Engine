@@ -96,11 +96,11 @@ public:
 	/**
 	 * @brief Explicit bool cast
 	 */
-	explicit operator bool() const noexcept { return buffer && allocation.successful(); }
+	explicit operator bool() const noexcept { return buffer && allocation; }
 
 private:
+	ove::internal::Allocation allocation;
 	ove::Allocator *pAllocator = nullptr;
-	ove::internal::Allocation allocation = internal::Allocation::createFailedAllocation();
 	vk::Buffer buffer = VK_NULL_HANDLE;
 	vk::BufferView view = VK_NULL_HANDLE;
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(Ove LANGUAGES CXX)
+project(Ove LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------
 # C++ Standard
@@ -57,6 +57,7 @@ target_link_libraries(ove PRIVATE project_options)
 
 file(GLOB APP_SOURCES CONFIGURE_DEPENDS
 	"${PROJECT_SOURCE_DIR}/src/*.cpp"
+	"${PROJECT_SOURCE_DIR}/src/*.c"
 )
 
 add_executable(main ${APP_SOURCES})
